@@ -97,9 +97,13 @@ type Metrics struct {
 	TransportErrors *CounterVec // kind: connect|timeout|status|auth|other
 	SendLatency     *Histogram
 	SecurityEvents  *CounterVec // kind: bola_violation
+	PolicyDecisions *CounterVec // action: allow|monitor|block|rate_limit
+	PolicyRejected  *CounterVec // reason: invalid|scope
+	PolicySync      *CounterVec // result: ok|error
 
-	queueDepth func() int
-	queueCap   int
+	policyCount func() int
+	queueDepth  func() int
+	queueCap    int
 }
 
 func New() *Metrics {
@@ -109,9 +113,15 @@ func New() *Metrics {
 		Dropped:         NewCounterVec("reason"),
 		TransportErrors: NewCounterVec("kind"),
 		SecurityEvents:  NewCounterVec("kind"),
+		PolicyDecisions: NewCounterVec("action"),
+		PolicyRejected:  NewCounterVec("reason"),
+		PolicySync:      NewCounterVec("result"),
 		SendLatency:     NewHistogram(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
 	}
 }
+
+// BindPolicies lets the exporter report how many policies are live.
+func (m *Metrics) BindPolicies(count func() int) { m.policyCount = count }
 
 // BindQueue lets the exporter report the live buffer depth.
 func (m *Metrics) BindQueue(depth func() int, capacity int) {
@@ -152,6 +162,9 @@ func (m *Metrics) WriteTo(w io.Writer) (int64, error) {
 	counter("shadowapi_agent_batches_sent_total", "Batches acknowledged by the destination.", m.BatchesSent.Value())
 	vec("shadowapi_agent_transport_errors_total", "Delivery attempts that failed, by kind.", m.TransportErrors)
 	vec("shadowapi_agent_security_events_total", "Local security detections, by kind.", m.SecurityEvents)
+	vec("shadowapi_agent_policy_decisions_total", "Answers given by /decide, by action.", m.PolicyDecisions)
+	vec("shadowapi_agent_policy_rejected_total", "Policies or envelopes refused, by reason.", m.PolicyRejected)
+	vec("shadowapi_agent_policy_sync_total", "Policy synchronisation attempts, by result.", m.PolicySync)
 
 	h := m.SendLatency
 	b.WriteString("# HELP shadowapi_agent_send_duration_seconds Duration of delivery attempts.\n# TYPE shadowapi_agent_send_duration_seconds histogram\n")
@@ -168,6 +181,9 @@ func (m *Metrics) WriteTo(w io.Writer) (int64, error) {
 	if m.queueDepth != nil {
 		gauge("shadowapi_agent_buffer_events", "Events currently buffered.", float64(m.queueDepth()))
 		gauge("shadowapi_agent_buffer_capacity_events", "Buffer capacity.", float64(m.queueCap))
+	}
+	if m.policyCount != nil {
+		gauge("shadowapi_agent_policies_active", "Verified, unexpired policies held by the agent.", float64(m.policyCount()))
 	}
 	gauge("shadowapi_agent_uptime_seconds", "Seconds since the agent started.", m.Uptime().Seconds())
 	n, err := io.WriteString(w, b.String())

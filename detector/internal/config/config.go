@@ -44,6 +44,7 @@ type Config struct {
 	Pipeline  Pipeline
 	Privacy   Privacy
 	Intake    Intake
+	Policy    Policy
 	LogLevel  slog.Level
 }
 
@@ -77,6 +78,15 @@ type Privacy struct {
 	PseudonymKey    []byte
 	PseudonymKeyID  string
 	ObjectRefs      bool
+}
+
+// Policy configures the optional policy client (phase 8). Enforcement means an inline component
+// acts on /decide answers; it is never implied by passive observation.
+type Policy struct {
+	Enabled     bool
+	Key         Secret
+	Interval    time.Duration
+	Enforcement bool
 }
 
 type Intake struct {
@@ -203,6 +213,25 @@ func Load(getenv func(string) string) (*Config, error) {
 	in.MaxRequestBytes = int64(l.integer("AGENT_INTAKE_MAX_BYTES", 8<<20, 1024, 64<<20))
 	in.MaxEvents = l.integer("AGENT_INTAKE_MAX_EVENTS", 5000, 1, 100_000)
 	in.MaxPathBytes = l.integer("AGENT_INTAKE_MAX_PATH_BYTES", 4096, 16, contract.MaxRouteLen*4)
+
+	po := &c.Policy
+	po.Enabled = l.boolean("AGENT_POLICY_ENABLED", false)
+	po.Interval = l.duration("AGENT_POLICY_INTERVAL", 30*time.Second, 2*time.Second, time.Hour)
+	po.Enforcement = l.boolean("AGENT_ENFORCEMENT", false)
+	po.Key = l.secret("AGENT_POLICY_KEY", "AGENT_POLICY_KEY_FILE")
+	if po.Enabled {
+		if t.Kind != TransportV1 {
+			l.fail("AGENT_POLICY_ENABLED requires AGENT_TRANSPORT=v1 (policies come from the versioned SaaS API)")
+		}
+		if !po.Key.Set() {
+			l.fail("AGENT_POLICY_KEY or AGENT_POLICY_KEY_FILE is required when AGENT_POLICY_ENABLED=true")
+		} else if len(po.Key.Value()) < 32 {
+			l.fail("AGENT_POLICY_KEY is shorter than 32 characters")
+		}
+	}
+	if po.Enforcement && (!po.Enabled || c.Mode != contract.ModeProxy) {
+		l.fail("AGENT_ENFORCEMENT=true requires AGENT_POLICY_ENABLED=true and AGENT_MODE=proxy: a passive agent cannot enforce anything")
+	}
 
 	if err := errors.Join(l.errs...); err != nil {
 		return nil, err

@@ -6,6 +6,8 @@ import pytest
 
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 
+pytest_plugins = ["conftest_saas"]
+
 
 class FakeClickHouse(httpx.BaseTransport):
     """Records inserted JSONEachRow rows; answers DDL and simple selects."""

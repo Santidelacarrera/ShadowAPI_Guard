@@ -1,0 +1,27 @@
+# Publish the OpenAPI contract to ShadowAPI Guard on every merge to main.
+# Secrets: SHADOWAPI_URL (https://…), SHADOWAPI_TENANT, SHADOWAPI_CI_TOKEN (a token with role `ci`).
+# The service is compared against live traffic and drift findings appear in the dashboard; a new version supersedes the old one.
+name: publish-api-contract
+on:
+  push:
+    branches: [main]
+    paths: ["openapi/**"]
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish contract
+        env:
+          URL: ${{ secrets.SHADOWAPI_URL }}
+          TENANT: ${{ secrets.SHADOWAPI_TENANT }}
+          TOKEN: ${{ secrets.SHADOWAPI_CI_TOKEN }}
+        run: |
+          python3 - <<'PY' > payload.json
+          import json, os
+          print(json.dumps({"service": "orders-api", "version": os.environ.get("GITHUB_REF_NAME", "main"),
+                            "source_ref": os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/commit/" + os.environ["GITHUB_SHA"],
+                            "spec": open("openapi/orders.json").read()}))
+          PY
+          curl --fail-with-body --silent --show-error -X POST "$URL/v1/tenants/$TENANT/contracts" \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @payload.json

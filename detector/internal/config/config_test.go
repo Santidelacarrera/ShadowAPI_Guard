@@ -181,3 +181,25 @@ func TestBoolParsing(t *testing.T) {
 		t.Fatal("opt-in capture not honoured")
 	}
 }
+
+func TestPolicyClientRequiresV1KeyAndHonestEnforcement(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	v1 := []string{"AGENT_TRANSPORT", "v1", "AGENT_SAAS_URL", "https://api.example.com", "AGENT_API_KEY", "k"}
+	mustFail(t, with("AGENT_POLICY_ENABLED", "true", "AGENT_POLICY_KEY", key), "AGENT_TRANSPORT=v1")
+	mustFail(t, with(append(v1, "AGENT_POLICY_ENABLED", "true")...), "AGENT_POLICY_KEY")
+	mustFail(t, with(append(v1, "AGENT_POLICY_ENABLED", "true", "AGENT_POLICY_KEY", "short")...), "shorter than 32")
+	c, err := Load(with(append(v1, "AGENT_POLICY_ENABLED", "true", "AGENT_POLICY_KEY", key)...))
+	if err != nil || !c.Policy.Enabled || c.Policy.Enforcement || c.Policy.Interval != 30*time.Second {
+		t.Fatalf("%v %+v", err, c.Policy)
+	}
+	// a passive agent cannot be configured as enforcing
+	mustFail(t, with(append(v1, "AGENT_POLICY_ENABLED", "true", "AGENT_POLICY_KEY", key, "AGENT_ENFORCEMENT", "true")...), "passive agent cannot enforce")
+	mustFail(t, with("AGENT_ENFORCEMENT", "true", "AGENT_MODE", "proxy"), "AGENT_POLICY_ENABLED=true")
+	c, err = Load(with(append(v1, "AGENT_POLICY_ENABLED", "true", "AGENT_POLICY_KEY", key, "AGENT_ENFORCEMENT", "true", "AGENT_MODE", "proxy")...))
+	if err != nil || !c.Policy.Enforcement {
+		t.Fatalf("proxy + policies + enforcement must be accepted: %v", err)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", c.Policy), key) {
+		t.Fatal("policy key printed")
+	}
+}

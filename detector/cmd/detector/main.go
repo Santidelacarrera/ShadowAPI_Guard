@@ -17,6 +17,7 @@ import (
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/config"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/normalize"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/pipeline"
+	"github.com/santidelacarrera/shadowapi_guard/detector/internal/policy"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/server"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/telemetry"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/transport"
@@ -98,7 +99,30 @@ func run() int {
 	pipe.Start(hardStop)
 
 	srv := &server.Server{Detector: det, Normalizer: norm, Pipeline: pipe, Metrics: metrics, Log: log,
-		Token: cfg.IntakeToken, Limits: cfg.Intake}
+		Token: cfg.IntakeToken, Limits: cfg.Intake, Pseudo: pseudo}
+	var policyDone chan struct{}
+	stopPolicy := func() {}
+	if cfg.Policy.Enabled {
+		store, err := policy.NewStore(policy.Options{TenantID: cfg.TenantID, AgentID: cfg.AgentID,
+			Key: []byte(cfg.Policy.Key.Value()), Enforcement: cfg.Policy.Enforcement})
+		if err != nil {
+			log.Error("policy setup failed", "stream", "ops", "error", err.Error())
+			return 2
+		}
+		srv.Policy = store
+		metrics.BindPolicies(store.Count)
+		syncer := &policy.Syncer{HTTP: client, BaseURL: cfg.Transport.URL, UserAgent: ua, Credential: cfg.Transport.Credential.Value,
+			Store: store, Interval: cfg.Policy.Interval, Metrics: metrics, Log: log}
+		pctx, cancelPolicy := context.WithCancel(context.Background())
+		policyDone = make(chan struct{})
+		go func() { defer close(policyDone); syncer.Run(pctx) }()
+		stopPolicy = cancelPolicy
+		if cfg.Policy.Enforcement {
+			log.Warn("enforcement declared: /decide answers with enforced=true for enforce-mode policies; an inline component must act on them", "stream", "ops")
+		} else {
+			log.Info("policies are advisory: this agent is passive and reports enforced=false", "stream", "ops")
+		}
+	}
 	hs := &http.Server{
 		Addr: cfg.ListenAddr, Handler: srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
@@ -135,6 +159,10 @@ func run() int {
 	shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = hs.Shutdown(shCtx)
 	cancel()
+	stopPolicy()
+	if policyDone != nil {
+		<-policyDone
+	}
 	lost := pipe.Shutdown(cfg.Pipeline.ShutdownTimeout)
 	stop()
 	<-learnerDone

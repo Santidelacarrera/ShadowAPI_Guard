@@ -38,6 +38,9 @@ services:
       REDTEAM_ALLOWED_HOSTS: gateway
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}   # Slack-compatible incoming webhook (optional)
       CLICKHOUSE_TTL_DAYS: ${CLICKHOUSE_TTL_DAYS:-90}
+      # Multi-tenant SaaS API (/v1). API_KEY above is the platform-operator key. Dev default: override for anything real.
+      SAAS_SECRET_KEY: ${SAAS_SECRET_KEY:-dev-only-saas-secret-key-change-me-0123456789}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-30}
     depends_on:
       postgres: {condition: service_healthy}
       clickhouse: {condition: service_healthy}
@@ -158,6 +161,14 @@ services:
     build: ../edge-gateway
     command: ["uvicorn", "edge_gateway.mock_upstreams:consensus_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
     environment: {GUARD_SIGNING_KEY: "${GUARD_SIGNING_KEY:-dev-guard-signing-key-change-me-0123456789}"}
+
+  # Dashboard (React + Tremor, dark). `docker compose --profile ui up -d dashboard` -> http://localhost:8080
+  dashboard:
+    profiles: [ui]
+    build: ../dashboard
+    depends_on:
+      control-plane: {condition: service_healthy}
+    ports: ["127.0.0.1:8080:8080"]
 
 volumes:
   pgdata:

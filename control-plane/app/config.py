@@ -56,5 +56,35 @@ class Settings:
     def redteam_allowed_hosts(self) -> set[str]:
         return {h.strip() for h in _env("REDTEAM_ALLOWED_HOSTS").split(",") if h.strip()}
 
+    # ---- multi-tenant SaaS (app/saas) ---------------------------------------------------------------------------
+
+    @property
+    def saas_secret_key(self) -> str:
+        """Server-side secret from which webhook secrets and per-agent policy keys are derived (>= 32 chars)."""
+        return _env("SAAS_SECRET_KEY")
+
+    @property
+    def event_retention_days(self) -> int:
+        """Retention for stored v1 events (0 = keep forever)."""
+        return int(_env("EVENT_RETENTION_DAYS", "30"))
+
+    @property
+    def agent_ts_window(self) -> int:
+        """Accepted clock skew (seconds) for X-ShadowAPI-Timestamp: bounds replay of captured requests."""
+        return int(_env("AGENT_TS_WINDOW_SECONDS", "300"))
+
+    @property
+    def v1_max_body_bytes(self) -> int:
+        return int(_env("V1_MAX_BODY_BYTES", str(10 * 1024 * 1024)))
+
+    @property
+    def v1_max_events(self) -> int:
+        return int(_env("V1_MAX_EVENTS", "5000"))
+
+    @property
+    def v1_agent_rate(self) -> float:
+        """Batches per second allowed per agent (0 disables)."""
+        return float(_env("V1_AGENT_RATE_LIMIT", "50"))
+
 
 settings = Settings()

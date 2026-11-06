@@ -16,6 +16,8 @@ from . import db, ingest, logging_conf, metrics, openapi_export, ratelimit, redt
 from .catalog import compute_drift, parse_openapi
 from .clickhouse import ClickHouseError, get_clickhouse
 from .config import settings
+from .saas import retention as saas_retention
+from .saas import routes_admin, routes_agent, routes_tenant
 
 STATIC = pathlib.Path(__file__).parent / "static"
 HTTP_METHODS_UPPER = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"}
@@ -30,6 +32,7 @@ async def _prune_loop() -> None:
     while True:
         try:
             await asyncio.to_thread(db.prune, settings.retention_days)
+            await asyncio.to_thread(saas_retention.prune)
         except Exception:
             logging.getLogger("prune").exception("prune failed")
         await asyncio.sleep(6 * 3600)
@@ -47,6 +50,19 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="ShadowAPI Guard Control Plane", lifespan=lifespan)
 auth = [Depends(require_key)]
+
+for _router in (routes_agent.router, routes_admin.router, routes_tenant.router):  # multi-tenant SaaS API (app/saas)
+    app.include_router(_router)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith("/v1/"):
+        resp.headers.setdefault("Cache-Control", "no-store")  # tenant data must not sit in shared caches
+    return resp
 
 
 @app.get("/healthz")

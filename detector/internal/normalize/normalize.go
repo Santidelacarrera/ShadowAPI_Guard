@@ -263,6 +263,13 @@ type rawSegment struct {
 	value string
 }
 
+// Route returns the templated route of a raw request target (no query), or false if the target is malformed.
+// It is the same templating applied to events, so decisions and events agree on route names.
+func Route(target string) (string, bool) {
+	route, _, _, ok := splitTarget(target)
+	return route, ok
+}
+
 // splitTarget separates the path from the query, templates dynamic segments and returns
 // the original values of the segments it replaced (for keyed references only).
 func splitTarget(target string) (route string, dynamic []rawSegment, query string, ok bool) {

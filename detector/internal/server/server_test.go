@@ -19,6 +19,7 @@ import (
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/contract"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/normalize"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/pipeline"
+	"github.com/santidelacarrera/shadowapi_guard/detector/internal/policy"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/telemetry"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/transport"
 )
@@ -271,5 +272,60 @@ func TestEndToEndLegacyForwarding(t *testing.T) {
 	}
 	if m.Sent.Value() != 1 {
 		t.Fatalf("sent=%d", m.Sent.Value())
+	}
+}
+
+func TestDecideEndpoint(t *testing.T) {
+	s, m := build(t, &stubSubmitter{}, io.Discard)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/decide", strings.NewReader(`{"method":"GET","path":"/x"}`)))
+	if rec.Code != 404 {
+		t.Fatalf("without a policy store /decide does not exist, got %d", rec.Code)
+	}
+	key := []byte(strings.Repeat("ab", 32))
+	store, err := policy.NewStore(policy.Options{TenantID: "tenant-1", AgentID: "agent-1", Key: key, Enforcement: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Policy = store
+	s.Pseudo, _ = normalize.NewPseudonymizer(bytes.Repeat([]byte("k"), 32), "tenant-1", "k1")
+	who := s.Pseudo.Ref("principal", "mallory")
+	now := time.Now().UTC()
+	p := policy.Signed{PolicyID: "p1", Version: 1, Kind: policy.KindBlockPrincipal, Mode: policy.ModeEnforce,
+		Spec:      `{"principal_ref":"` + who + `","route":"/users/{id}"}`,
+		NotBefore: now.Add(-time.Minute).Format(time.RFC3339Nano), ExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano)}
+	p.Signature = policy.Sign(key, "tenant-1", "agent-1", p)
+	if _, err := store.Apply(policy.Envelope{TenantID: "tenant-1", AgentID: "agent-1", Policies: []policy.Signed{p}}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(body string) policy.Decision {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/decide", strings.NewReader(body)))
+		var d policy.Decision
+		_ = json.Unmarshal(rec.Body.Bytes(), &d)
+		return d
+	}
+	if d := ask(`{"method":"get","path":"/users/42?x=1","subject":"mallory"}`); d.Action != "block" || !d.Enforced {
+		t.Fatalf("subject must be pseudonymised locally and matched: %+v", d)
+	}
+	if d := ask(`{"method":"GET","route":"/users/{id}","principal_ref":"` + who + `"}`); d.Action != "block" {
+		t.Fatalf("%+v", d)
+	}
+	if d := ask(`{"method":"GET","path":"/users/42","subject":"alice"}`); d.Action != "allow" {
+		t.Fatalf("other principals pass: %+v", d)
+	}
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/decide", strings.NewReader(`{"method":"GET","path":"no-slash"}`)))
+	if rec.Code != 400 {
+		t.Fatalf("malformed path -> %d", rec.Code)
+	}
+	if m.PolicyDecisions.With("block").Value() != 2 || m.PolicyDecisions.With("allow").Value() != 1 {
+		t.Fatal("decisions must be counted")
+	}
+	s.Token = secret(t, "tok")
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/decide", strings.NewReader(`{"method":"GET","path":"/a"}`)))
+	if rec.Code != 401 {
+		t.Fatalf("/decide must honour the intake token, got %d", rec.Code)
 	}
 }

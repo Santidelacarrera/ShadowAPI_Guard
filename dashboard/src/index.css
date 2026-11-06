@@ -1,0 +1,33 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/inter";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-ink-950 text-ink-100 font-sans antialiased;
+    letter-spacing: -0.011em;
+    font-feature-settings: "ss01", "cv11", "tnum";
+    background-image: radial-gradient(1200px 500px at 85% -10%, rgb(37 99 235 / 0.07), transparent 60%);
+  }
+  ::selection { background: rgb(96 165 250 / 0.3); }
+  * { scrollbar-width: thin; scrollbar-color: #232d3d transparent; }
+}
+
+@layer components {
+  .panel { @apply rounded-md border !border-ink-700 bg-ink-850; }
+  .label { @apply text-[10.5px] font-medium uppercase tracking-label text-ink-400; }
+  .num { font-variant-numeric: tabular-nums; }
+  .route { @apply font-mono text-[12.5px] tracking-normal; }
+  .row-hover { @apply transition-colors duration-100 hover:bg-ink-800; }
+  .focus-ring { @apply focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400; }
+}
+
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgb(52 211 153 / 0.5); } 100% { box-shadow: 0 0 0 7px rgb(52 211 153 / 0); } }
+.live-dot { animation: pulse-ring 1.8s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }

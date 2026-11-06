@@ -65,9 +65,24 @@ Variables heredadas sin cambios: `BOLA_RULES_FILE`, `JWT_HS256_SECRET`, `JWKS_UR
 
 Formato de entrada (`InEvent`, retrocompatible): los campos antiguos más, opcionalmente, `headers`, `content_type`, `request_id`, `trace_id`, `duration_ms`.
 
+## Políticas de mitigación (fase 8, opcional)
+
+Solo con `AGENT_TRANSPORT=v1`. El agente consulta `GET /v1/agent/policies`, **verifica la firma** (HMAC por agente), aplica anti-rollback, caducidad y revocación, y responde con acuses honestos. Ver [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md).
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `AGENT_POLICY_ENABLED` | `false` | Activa el cliente de políticas (requiere `v1` y clave) |
+| `AGENT_POLICY_KEY` / `_FILE` | — | La `policy_key` entregada al enrolar el agente (≥ 32 caracteres) |
+| `AGENT_POLICY_INTERVAL` | `30s` | Sondeo (2 s–1 h) con jitter |
+| `AGENT_ENFORCEMENT` | `false` | Declara que un componente **en línea** actúa sobre `/decide`. Exige `AGENT_POLICY_ENABLED=true` y `AGENT_MODE=proxy`; si no, el arranque falla |
+
+Sin `AGENT_ENFORCEMENT` el agente es pasivo: sus acuses llevan `enforced=false` y `/decide` devuelve `monitor` (nunca `block`) aunque una política sea de modo `enforce`. Tipos soportados: `block_route`, `block_principal`, `rate_limit`; `mask_field` se reporta `unsupported` (el agente no reescribe respuestas).
+
+Endpoints adicionales: `POST /decide` (`{method, path|route, principal_ref|subject}` → `{action: allow|monitor|block|rate_limit, policy_id, enforced, reason}`; `subject` se seudonimiza localmente y solo vive en memoria) y `GET /policies` (políticas vivas, sin firmas). Ambos respetan `AGENT_INTAKE_TOKEN`. Métricas: `policy_decisions_total{action}`, `policy_rejected_total{reason}`, `policy_sync_total{result}`, `policies_active`.
+
 ## Endpoints
 
-`GET /healthz` · `GET /metrics` (Prometheus) · `GET /rules` · `POST /events`.
+`GET /healthz` · `GET /metrics` (Prometheus) · `GET /rules` · `POST /events` · `POST /decide` · `GET /policies` (los dos últimos solo con políticas activas).
 
 ## Métricas (`/metrics`)
 

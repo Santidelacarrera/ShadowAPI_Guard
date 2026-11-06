@@ -1,0 +1,23 @@
+# Publish the OpenAPI contract to ShadowAPI Guard from GitLab CI.
+# CI/CD variables: SHADOWAPI_URL, SHADOWAPI_TENANT, SHADOWAPI_CI_TOKEN (role `ci`, masked + protected).
+publish-api-contract:
+  stage: deploy
+  image: python:3.12-slim
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["openapi/**"]
+  script:
+    - |
+      python - <<'PY' > payload.json
+      import json, os
+      print(json.dumps({"service": "orders-api", "version": os.environ["CI_COMMIT_REF_NAME"],
+                        "source_ref": os.environ["CI_PIPELINE_URL"], "spec": open("openapi/orders.json").read()}))
+      PY
+    - |
+      python - <<'PY'
+      import os, urllib.request
+      req = urllib.request.Request(os.environ["SHADOWAPI_URL"] + "/v1/tenants/" + os.environ["SHADOWAPI_TENANT"] + "/contracts",
+                                   data=open("payload.json", "rb").read(), method="POST",
+                                   headers={"Authorization": "Bearer " + os.environ["SHADOWAPI_CI_TOKEN"], "Content-Type": "application/json"})
+      print(urllib.request.urlopen(req, timeout=30).read().decode())
+      PY

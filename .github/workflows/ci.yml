@@ -20,6 +20,19 @@ jobs:
         with: {go-version: "1.24"}
       - run: cd detector && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
       - run: cargo test --workspace
+      - name: Multi-tenant SaaS, whole system (real Go agent + control plane, no Docker)
+        run: python scripts/saas_demo.py --check
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: dashboard}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: dashboard/package-lock.json}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
   edge-gateway:
     runs-on: ubuntu-latest
     defaults: {run: {working-directory: edge-gateway}}

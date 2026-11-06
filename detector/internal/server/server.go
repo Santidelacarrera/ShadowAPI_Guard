@@ -16,6 +16,7 @@ import (
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/config"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/normalize"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/pipeline"
+	"github.com/santidelacarrera/shadowapi_guard/detector/internal/policy"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/telemetry"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/transport"
 )
@@ -61,6 +62,9 @@ type Server struct {
 	Limits     config.Intake
 	// MaxEventBytes bounds one serialised event; DefaultMaxEventBytes when zero.
 	MaxEventBytes int
+	// Policy and Pseudo enable POST /decide (nil: the endpoint answers 404).
+	Policy *policy.Store
+	Pseudo *normalize.Pseudonymizer
 }
 
 // Result of handling one event.
@@ -169,6 +173,19 @@ func (s *Server) Handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]any{"learned": learned})
 	})
 	mux.HandleFunc("POST /events", s.postEvents)
+	mux.HandleFunc("POST /decide", s.decide)
+	mux.HandleFunc("GET /policies", func(w http.ResponseWriter, r *http.Request) {
+		if s.Policy == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if !s.authorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"policies": s.Policy.Active()})
+	})
 	return mux
 }
 
@@ -218,6 +235,50 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]int{"accepted": accepted, "dropped": dropped, "rejected": rejected})
+}
+
+// decideRequest is what an inline component (gateway, WAF, proxy) sends to ask for a verdict.
+// It may send the already-pseudonymous principal_ref, or the raw subject so the agent (which holds
+// the tenant key) computes the reference; the raw subject is used in memory only.
+type decideRequest struct {
+	Method       string `json:"method"`
+	Path         string `json:"path"`
+	Route        string `json:"route"`
+	PrincipalRef string `json:"principal_ref"`
+	Subject      string `json:"subject"`
+}
+
+func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	if s.Policy == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	var req decideRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	route := req.Route
+	if route == "" {
+		var ok bool
+		if route, ok = normalize.Route(req.Path); !ok {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+	}
+	principal := req.PrincipalRef
+	if principal == "" && req.Subject != "" && s.Pseudo != nil {
+		principal = s.Pseudo.Ref("principal", req.Subject)
+	}
+	d := s.Policy.Decide(strings.ToUpper(req.Method), route, principal)
+	s.Metrics.PolicyDecisions.With(d.Action).Inc()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(d)
 }
 
 var _ Submitter = (*pipeline.Pipeline)(nil)

@@ -2,6 +2,7 @@ package contract
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,16 +21,16 @@ func validEvent() Event {
 	}
 }
 
-// The serialised form is part of the contract: this golden string must only change
-// together with a schema version decision.
-const goldenV1 = `{"schema_version":"1.0","event_id":"123e4567-e89b-42d3-a456-426614174000","event_type":"http.transaction",` +
-	`"tenant_id":"tenant-1","agent_id":"agent-1","observed_at":"2026-11-06T14:30:00.000Z","direction":"inbound",` +
-	`"observation_mode":"passive","service":{"name":"orders-api","environment":"production"},` +
-	`"request":{"method":"GET","host":"orders.internal","route":"/api/orders/{id}","query_keys":["limit","page"],` +
-	`"headers":{"content-type":"application/json"},"body_size":0},` +
-	`"response":{"status_code":200,"content_type":"application/json","body_size":512},"timing":{"duration_ms":24},` +
-	`"identity":{"principal_ref":"0123456789abcdef0123456789abcdef","pseudonym_key_id":"k1"},` +
-	`"security_metadata":{"sensitive_data_captured":false}}`
+// testdata/event_v1.json is the golden serialisation of v1 and is also read by the control plane's tests
+// (control-plane/tests/test_contract_compat.py): a change here must be a conscious schema decision.
+func goldenV1(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/event_v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(raw))
+}
 
 func TestSerialisationIsDeterministicAndGolden(t *testing.T) {
 	e := validEvent()
@@ -41,8 +42,8 @@ func TestSerialisationIsDeterministicAndGolden(t *testing.T) {
 	if string(a) != string(b) {
 		t.Fatal("serialisation is not deterministic")
 	}
-	if string(a) != goldenV1 {
-		t.Fatalf("contract drifted from golden v1:\n got %s\nwant %s", a, goldenV1)
+	if want := goldenV1(t); string(a) != want {
+		t.Fatalf("contract drifted from golden v1:\n got %s\nwant %s", a, want)
 	}
 	var back Event
 	if err := json.Unmarshal(a, &back); err != nil {
@@ -55,7 +56,7 @@ func TestSerialisationIsDeterministicAndGolden(t *testing.T) {
 
 func TestForwardCompatibility(t *testing.T) {
 	// A newer minor version with an unknown field must still be understood.
-	doc := strings.Replace(goldenV1, `"schema_version":"1.0"`, `"schema_version":"1.7","future_field":{"x":1}`, 1)
+	doc := strings.Replace(goldenV1(t), `"schema_version":"1.0"`, `"schema_version":"1.7","future_field":{"x":1}`, 1)
 	var e Event
 	if err := json.Unmarshal([]byte(doc), &e); err != nil {
 		t.Fatalf("unknown fields must be ignored: %v", err)
