@@ -26,6 +26,8 @@ Roles: `viewer` lectura · `analyst` + triage (aceptar, decidir incidentes) · `
 | `GET/PUT /tenants/{t}/settings` | viewer/admin | `store_body_samples`, `event_retention_days`, `bola_ignore_principals` |
 | `PUT/DELETE /tenants/{t}/integrations/slack` | admin | solo `https://hooks.slack.com/…`; plan con `slack` |
 | `GET /tenants/{t}/usage` | viewer | consumo vs plan |
+| `PUT/GET/DELETE /tenants/{t}/integrations/oidc` | admin | `sso` (Enterprise). `{issuer, audience, jwks_url, role_claim, role_map, default_role, enabled}`; quitar la configuración revoca todas las sesiones SSO |
+| `GET /v1/auth/oidc/config?tenant=` | público | solo `{issuer, client_id}`; tenant inexistente, suspendido o sin SSO responden igual (`404`) |
 | `GET /tenants/{t}/audit?format=json\|csv` | admin | CSV requiere `audit_export`; celdas neutralizadas contra inyección de fórmulas |
 | `GET /tenants/{t}/ci/webhook-secret`, `POST …/rotate` | admin | `ci_integration` |
 | `DELETE /tenants/{t}/principals/{principal_ref}` | admin | derecho de supresión por seudónimo |

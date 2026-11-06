@@ -61,6 +61,63 @@ def check(ok: bool, msg: str):
         sys.exit(1)
 
 
+def http_ok(url: str) -> bool:
+    try:
+        return urllib.request.urlopen(url, timeout=2).status == 200  # nosec B310 - fixed local URL
+    except OSError:
+        return False
+
+
+def spool_scenario(binary: str):
+    """Outage longer than the retry budget -> events go to the disk spool (0600), survive a restart, are replayed."""
+    import pathlib
+    import tempfile
+    spool_dir = pathlib.Path(tempfile.mkdtemp(prefix="spool-")) / "s"
+    env = {**os.environ, "LISTEN_ADDR": "127.0.0.1:18081", "AGENT_TENANT_ID": "tenant-smoke", "AGENT_ID": "agent-smoke",
+           "CONTROL_PLANE_URL": "http://127.0.0.1:18000", "API_KEY": "smoke-key", "AGENT_FLUSH_INTERVAL": "100ms",
+           "AGENT_BACKOFF_BASE": "20ms", "AGENT_BACKOFF_MAX": "100ms", "AGENT_MAX_ATTEMPTS": "2", "AGENT_SPOOL_DIR": str(spool_dir),
+           "AGENT_SPOOL_REPLAY_INTERVAL": "1s", "AGENT_PSEUDONYM_KEY": "6b" * 32}
+    base = "http://127.0.0.1:18081"
+    received.clear()
+    fail_mode["down"] = True        # the fake SaaS answers 503 (reachable but failing): retries are quick
+    cp = HTTPServer(("127.0.0.1", 18000), ControlPlane)
+    threading.Thread(target=cp.serve_forever, daemon=True).start()
+    p = subprocess.Popen([binary], env=env, stderr=subprocess.PIPE, text=True)  # nosec B603 - fixed argv, no untrusted input
+    threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
+    try:
+        check(wait_for(lambda: http_ok(base + "/healthz")), "spool: agent starts")
+        code, _ = post(base + "/events", [{"method": "GET", "path": f"/users/{i}?token=SECRET{i}", "status": 200} for i in range(3)])
+        check(code == 202, "spool: events accepted while the SaaS is down")
+        check(wait_for(lambda: "shadowapi_agent_events_spooled_total 3" in urllib.request.urlopen(base + "/metrics").read().decode()),  # nosec B310
+              "spool: undeliverable events are written to disk instead of being dropped")
+        m = urllib.request.urlopen(base + "/metrics").read().decode()  # nosec B310 - fixed local URL
+        check("shadowapi_agent_events_failed_total 0" in m and 'events_dropped_total{' not in m, "spool: nothing counted as lost")
+        p.send_signal(signal.SIGTERM)
+        check(p.wait(timeout=15) == 0, "spool: orderly shutdown")
+    finally:
+        if p.poll() is None:
+            p.kill()
+    files = list(spool_dir.glob("*.batch"))
+    check(bool(files) and all(oct(f.stat().st_mode & 0o777) == "0o600" for f in files) and oct(spool_dir.stat().st_mode & 0o777) == "0o700",
+          "spool: files are 0600 in a 0700 directory")
+    content = "".join(f.read_text() for f in files)
+    check("SECRET" not in content and "/users/{id}" in content, "spool: only privacy-filtered events reach the disk (no query values, templated routes)")
+
+    fail_mode["down"] = False        # the SaaS is back and the agent was restarted
+    p = subprocess.Popen([binary], env=env, stderr=subprocess.PIPE, text=True)  # nosec B603 - fixed argv, no untrusted input
+    threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
+    try:
+        check(wait_for(lambda: len(received) == 3, 20), "spool: after a restart the spooled events are replayed to the SaaS")
+        check(wait_for(lambda: not list(spool_dir.glob("*.batch"))), "spool: acknowledged batches are removed from disk")
+        m = urllib.request.urlopen(base + "/metrics").read().decode()  # nosec B310 - fixed local URL
+        check("shadowapi_agent_events_replayed_total 3" in m, "spool: replay is counted")
+    finally:
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=15)
+        cp.shutdown()
+        cp.server_close()
+
+
 def main(binary: str):
     cp = HTTPServer(("127.0.0.1", 18000), ControlPlane)
     threading.Thread(target=cp.serve_forever, daemon=True).start()
@@ -109,6 +166,9 @@ def main(binary: str):
         if p.poll() is None:
             p.kill()
         cp.shutdown()
+        cp.server_close()   # free the port: an unclosed listener would make later requests hang instead of failing fast
+
+    spool_scenario(binary)
 
     # invalid configuration must refuse to start with exit code 2
     bad = subprocess.run([binary], env={**os.environ, "AGENT_TENANT_ID": "bad tenant"}, capture_output=True, text=True, timeout=10)  # nosec B603 - fixed argv, no untrusted input

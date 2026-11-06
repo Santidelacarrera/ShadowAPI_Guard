@@ -31,12 +31,14 @@ from sqlalchemy.engine import Connection
 
 from .. import db
 from ..paths import matches, normalize_catalog_path
-from ..schema import flatten, resolve_refs
+from ..schema import flatten
 from . import classify, models
 from .store import iso, jloads, utcnow
 
 MIN_SAMPLES = 5
 MAX_SPEC_BYTES = 4 * 1024 * 1024
+MAX_YAML_DEPTH = 64          # nesting of the document itself
+MAX_EXPANDED_NODES = 300_000  # nodes produced while inlining $refs (bounds fan-out bombs)
 HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 WRITE = {"POST", "PUT", "PATCH", "DELETE"}
 NOT_AN_ENDPOINT = {404, 405, 501}
@@ -87,10 +89,57 @@ def reduce_schema(s: Any, depth: int = 0) -> dict:
     return {k: v for k, v in out.items() if v not in (None, [])} if out else {}
 
 
-def _json_schema(content: Any, doc: dict) -> dict | None:
+class _Budget:
+    """Counts the nodes created while inlining $refs: a tiny document can otherwise expand exponentially."""
+
+    def __init__(self, left: int = MAX_EXPANDED_NODES):
+        self.left = left
+
+
+def _resolve(node: Any, root: dict, budget: _Budget, depth: int = 0) -> Any:
+    """Inline local $refs (bounded depth AND bounded total size)."""
+    budget.left -= 1
+    if budget.left < 0:
+        raise ContractError("the contract expands to too many nodes ($ref fan-out is limited)")
+    if depth > 10:
+        return {}
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/"):
+            target: Any = root
+            for part in ref[2:].split("/"):
+                target = target.get(part, {}) if isinstance(target, dict) else {}
+            return _resolve(target, root, budget, depth + 1)
+        return {k: _resolve(v, root, budget, depth + 1) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_resolve(v, root, budget, depth + 1) for v in node]
+    return node
+
+
+def _load_document(raw: bytes | str) -> Any:
+    """Parse JSON/YAML safely: no aliases (they allow exponential expansion), bounded nesting, no uncaught recursion."""
+    try:
+        depth = 0
+        for ev in yaml.parse(raw):
+            if isinstance(ev, yaml.AliasEvent):
+                raise ContractError("YAML anchors and aliases are not accepted in contracts")
+            if isinstance(ev, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
+                depth += 1
+                if depth > MAX_YAML_DEPTH:
+                    raise ContractError("document is nested too deeply")
+            elif isinstance(ev, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
+                depth -= 1
+        return yaml.safe_load(raw)
+    except yaml.YAMLError as e:
+        raise ContractError(f"invalid document: {e}") from e
+    except RecursionError as e:
+        raise ContractError("document is nested too deeply") from e
+
+
+def _json_schema(content: Any, doc: dict, budget: _Budget) -> dict | None:
     for ctype, body in (content or {}).items():
         if "json" in str(ctype) and isinstance(body, dict) and "schema" in body:
-            red = reduce_schema(resolve_refs(body["schema"], doc))
+            red = reduce_schema(_resolve(body["schema"], doc, budget))
             return red or None
     return None
 
@@ -99,10 +148,8 @@ def parse_contract(raw: bytes | str) -> list[dict]:
     """Return one dict per operation: method, route (normalised), raw_path, req, resp, query_params, statuses."""
     if len(raw) > MAX_SPEC_BYTES:
         raise ContractError("contract too large")
-    try:
-        doc = yaml.safe_load(raw)
-    except yaml.YAMLError as e:
-        raise ContractError(f"invalid document: {e}") from e
+    doc = _load_document(raw)
+    budget = _Budget()
     if not isinstance(doc, dict) or not str(doc.get("openapi", "")).startswith("3"):
         raise ContractError("not an OpenAPI 3.x document")
     paths = doc.get("paths")
@@ -112,19 +159,19 @@ def parse_contract(raw: bytes | str) -> list[dict]:
     for p, item in paths.items():
         if not isinstance(item, dict) or not isinstance(p, str):
             continue
-        common = [resolve_refs(x, doc) for x in item.get("parameters", []) if isinstance(x, (dict))]
+        common = [_resolve(x, doc, budget) for x in item.get("parameters", []) if isinstance(x, dict)]
         for m, op in item.items():
             if m.lower() not in HTTP_METHODS or not isinstance(op, dict):
                 continue
-            params = common + [resolve_refs(x, doc) for x in op.get("parameters", []) if isinstance(x, dict)]
+            params = common + [_resolve(x, doc, budget) for x in op.get("parameters", []) if isinstance(x, dict)]
             query = sorted({x["name"] for x in params if x.get("in") == "query" and isinstance(x.get("name"), str)})
             resp, statuses = None, []
             for code, r in (op.get("responses") or {}).items():
                 statuses.append(str(code))
                 if str(code).startswith("2") and isinstance(r, dict) and resp is None:
-                    resp = _json_schema(resolve_refs(r, doc).get("content"), doc)
+                    resp = _json_schema(_resolve(r, doc, budget).get("content"), doc, budget)
             ops.append({"method": m.upper(), "route": normalize_catalog_path(p), "raw_path": p,
-                        "req": _json_schema((resolve_refs(op.get("requestBody") or {}, doc)).get("content"), doc),
+                        "req": _json_schema((_resolve(op.get("requestBody") or {}, doc, budget)).get("content"), doc, budget),
                         "resp": resp, "query_params": query, "statuses": sorted(statuses)})
     if not ops:
         raise ContractError("document has no operations")

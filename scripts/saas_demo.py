@@ -292,7 +292,7 @@ def main() -> None:
         if args.check:
             return
         print("stack is running; Ctrl-C to stop. Dashboard: cd dashboard && npm run dev  (API proxied to the control plane)")
-        (tmp / "session.json").write_text(json.dumps({"tenant": "acme", "viewer_token": viewer, "control_plane": CP}))
+        (tmp / "session.json").write_text(json.dumps({"tenant": "acme", "viewer_token": viewer, "admin_token": t["admin_token"], "control_plane": CP}))
         print("session file  :", tmp / "session.json")
         while True:
             time.sleep(3600)

@@ -90,6 +90,14 @@ def _tenant_row(tenant_id: str) -> dict | None:
     return dict(r._mapping) if r else None
 
 
+def _oidc_config(tenant: dict) -> dict | None:
+    import json
+    try:
+        return json.loads(tenant.get("settings") or "{}").get("oidc")
+    except ValueError:
+        return None
+
+
 def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool = False):
     """Dependency factory: authenticate for the tenant in the path and check role and plan."""
 
@@ -101,6 +109,14 @@ def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool
         role, actor = "", ""
         if platform:
             role, actor = "admin", "platform"
+        elif token.startswith("eyJ") and tenant is not None and tenant["status"] == "active":
+            # OpenID Connect ID token from the tenant's identity provider (enterprise plan, configured by an admin)
+            from . import oidc
+            cfg = _oidc_config(tenant)
+            if cfg and plans.has_feature(tenant["plan"], "sso"):
+                res = oidc.authenticate(cfg, token)
+                if res:
+                    role, actor = res
         elif token.startswith("sat_"):
             with db.get_engine().connect() as c:
                 row = c.execute(select(models.api_tokens).where(models.api_tokens.c.token_hash == digest(token))).first()

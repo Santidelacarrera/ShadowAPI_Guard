@@ -17,6 +17,8 @@ HELP = {
     "shadowapi_v1_duplicate_batches_total": "v1 batches acknowledged as duplicates (idempotent replay)",
     "shadowapi_v1_scope_violations_total": "v1 requests whose declared tenant/agent differ from the credential",
     "shadowapi_v1_quota_rejections_total": "v1 batches refused because the plan quota was reached",
+    "shadowapi_v1_analysis_processed_total": "Events whose analysis the async worker completed",
+    "shadowapi_v1_analysis_failures_total": "Events discarded after exhausting their analysis attempts",
     "shadowapi_v1_incidents_total": "BOLA incidents created or escalated, by level",
 }
 

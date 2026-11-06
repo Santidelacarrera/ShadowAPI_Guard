@@ -82,6 +82,20 @@ class Settings:
         return int(_env("V1_MAX_EVENTS", "5000"))
 
     @property
+    def analysis_mode(self) -> str:
+        """sync: derive inside the ingest transaction (default). async: queue and let the worker derive."""
+        return "async" if _env("ANALYSIS_MODE", "sync").lower() == "async" else "sync"
+
+    @property
+    def analysis_interval(self) -> float:
+        return float(_env("ANALYSIS_INTERVAL_SECONDS", "0.5"))
+
+    @property
+    def oidc_allow_insecure_loopback(self) -> bool:
+        """DEVELOPMENT ONLY: accept http://localhost / 127.0.0.1 identity providers (a local mock IdP). Off by default."""
+        return _env("OIDC_ALLOW_INSECURE_LOOPBACK", "").lower() in ("1", "true", "yes")
+
+    @property
     def v1_agent_rate(self) -> float:
         """Batches per second allowed per agent (0 disables)."""
         return float(_env("V1_AGENT_RATE_LIMIT", "50"))

@@ -259,3 +259,15 @@ hourly = Table(
     Column("events", BigInteger, nullable=False),
     Column("errors", BigInteger, nullable=False),        # responses with status >= 400
 )
+
+pending = Table(
+    "saas_pending", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("tenant_id", String(64), nullable=False),
+    Column("event_id", String(36), nullable=False),
+    Column("batch_id", String(36), nullable=False, server_default=""),   # derivation keeps the original batch granularity
+    Column("obs", Text, nullable=False),                  # already server-redacted; deleted once processed
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("created_at", TS, nullable=False),
+    Index("ix_saas_pending_tenant", "tenant_id", "id"),
+)

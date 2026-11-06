@@ -219,3 +219,17 @@ func TestInlineProxyIsExplicitAndConsistent(t *testing.T) {
 	mustFail(t, with("AGENT_PROXY_UPSTREAM", "http://orders"), "AGENT_PROXY_LISTEN is not")
 	mustFail(t, with(append(proxy, "AGENT_PROXY_MAX_BODY_BYTES", "10")...), "AGENT_PROXY_MAX_BODY_BYTES")
 }
+
+func TestSpoolConfiguration(t *testing.T) {
+	c, err := Load(with())
+	if err != nil || c.Spool.Dir != "" {
+		t.Fatalf("the spool is off by default: %v", err)
+	}
+	c, err = Load(with("AGENT_SPOOL_DIR", "/var/lib/shadowapi", "AGENT_SPOOL_MAX_MB", "64", "AGENT_SPOOL_MAX_AGE", "6h"))
+	if err != nil || c.Spool.MaxBytes != 64<<20 || c.Spool.MaxAge != 6*time.Hour || c.Spool.ReplayInterval != 15*time.Second {
+		t.Fatalf("%v %+v", err, c.Spool)
+	}
+	mustFail(t, with("AGENT_SPOOL_MAX_MB", "0"), "AGENT_SPOOL_MAX_MB")
+	mustFail(t, with("AGENT_SPOOL_MAX_AGE", "10s"), "AGENT_SPOOL_MAX_AGE")
+	mustFail(t, with("AGENT_SPOOL_REPLAY_INTERVAL", "never"), "AGENT_SPOOL_REPLAY_INTERVAL")
+}

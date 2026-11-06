@@ -42,6 +42,7 @@ type Config struct {
 
 	Transport Transport
 	Pipeline  Pipeline
+	Spool     Spool
 	Privacy   Privacy
 	Intake    Intake
 	Policy    Policy
@@ -70,6 +71,14 @@ type Pipeline struct {
 	BatchMaxBytes   int
 	FlushInterval   time.Duration
 	ShutdownTimeout time.Duration
+}
+
+// Spool configures the optional durable queue for undeliverable events (empty Dir = disabled).
+type Spool struct {
+	Dir            string
+	MaxBytes       int64
+	MaxAge         time.Duration
+	ReplayInterval time.Duration
 }
 
 type Privacy struct {
@@ -206,6 +215,12 @@ func Load(getenv func(string) string) (*Config, error) {
 	p.BatchMaxBytes = l.integer("AGENT_BATCH_MAX_BYTES", 1<<20, 1024, 16<<20)
 	p.FlushInterval = l.duration("AGENT_FLUSH_INTERVAL", 500*time.Millisecond, 10*time.Millisecond, time.Minute)
 	p.ShutdownTimeout = l.duration("AGENT_SHUTDOWN_TIMEOUT", 15*time.Second, time.Second, 5*time.Minute)
+
+	sp := &c.Spool
+	sp.Dir = l.str("AGENT_SPOOL_DIR", "")
+	sp.MaxBytes = int64(l.integer("AGENT_SPOOL_MAX_MB", 256, 1, 65536)) << 20
+	sp.MaxAge = l.duration("AGENT_SPOOL_MAX_AGE", 24*time.Hour, time.Minute, 30*24*time.Hour)
+	sp.ReplayInterval = l.duration("AGENT_SPOOL_REPLAY_INTERVAL", 15*time.Second, time.Second, 10*time.Minute)
 
 	pv := &c.Privacy
 	pv.HeaderAllowlist = l.headerAllowlist("AGENT_HEADER_ALLOWLIST", []string{"content-type", "accept"})

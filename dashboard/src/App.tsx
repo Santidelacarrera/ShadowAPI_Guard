@@ -4,6 +4,7 @@ import {
 } from "@remixicon/react";
 import { api, ApiError, loadSession, saveSession, type Me, type Session } from "./api";
 import { Login } from "./pages/Login";
+import { completeSso } from "./sso";
 import { Overview } from "./pages/Overview";
 import { InventoryPage } from "./pages/Inventory";
 import { DriftPage } from "./pages/Drift";
@@ -32,6 +33,21 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash());
   const [authError, setAuthError] = useState<string>("");
+
+  useEffect(() => {
+    // Returning from the identity provider: exchange the authorisation code, then drop the code from the URL.
+    if (!window.location.search.includes("code=") && !window.location.search.includes("error=")) return;
+    void completeSso(window.location.search).then((res) => {
+      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
+      if (!res) return;
+      if ("error" in res) setAuthError(res.error);
+      else {
+        saveSession(res);
+        setAuthError("");
+        setSession(res);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const on = () => setPage(pageFromHash());
@@ -131,7 +147,7 @@ export function App() {
         {page === "inventory" && <InventoryPage session={session} canWrite={canWrite} />}
         {page === "incidents" && <IncidentsPage session={session} canWrite={canWrite} isAdmin={isAdmin} canMitigate={has("mitigation")} />}
         {page === "drift" && <DriftPage session={session} locked={!has("spec_drift")} canWrite={canWrite} />}
-        {page === "policies" && <PoliciesPage session={session} locked={!has("advanced_policies")} />}
+        {page === "policies" && <PoliciesPage session={session} locked={!has("advanced_policies")} isAdmin={isAdmin} />}
         {page === "reports" && <ReportsPage session={session} locked={!has("reports")} />}
       </main>
     </div>

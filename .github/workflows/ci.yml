@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-go@v5
         with: {go-version: "1.24"}
       - run: cd detector && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+      - name: "Go fuzzing (short, 10 s per target; seeds also run as ordinary tests above)"
+        run: |
+          cd detector
+          for t in redact:FuzzText redact:FuzzBody normalize:FuzzNormalize enforce:FuzzMaskJSON contract:FuzzEventValidate spool:FuzzReadCorruptFiles policy:FuzzApplyEnvelope; do
+            go test -run '^$' -fuzz "^${t#*:}\$" -fuzztime 10s "./internal/${t%%:*}"
+          done
       - run: cargo test --workspace
       - name: Multi-tenant SaaS, whole system (real Go agent + control plane, no Docker)
         run: python scripts/saas_demo.py --check

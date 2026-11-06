@@ -10,6 +10,10 @@ from .. import db
 from . import models
 
 
+UPSERT_CHUNK = 1000
+PAIR_CHUNK = 500
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -55,10 +59,12 @@ def upsert_replace(conn: Connection, table: Table, rows: list[dict], keys: list[
     """Insert or fully replace rows identified by `keys` (dialect-aware)."""
     if not rows:
         return
-    stmt = db._insert(table)
-    set_ = {c.name: stmt.excluded[c.name] for c in table.columns if c.name not in keys and not c.primary_key}
-    stmt = stmt.on_conflict_do_update(index_elements=keys, set_=set_) if set_ else stmt.on_conflict_do_nothing()
-    conn.execute(stmt, rows)
+    # One multi-row statement per chunk (a single round trip) instead of executemany: on PostgreSQL the difference
+    # is an order of magnitude. Chunks stay far below the 65 535 bind-parameter limit.
+    for i in range(0, len(rows), UPSERT_CHUNK):
+        stmt = db._insert(table).values(rows[i:i + UPSERT_CHUNK])
+        set_ = {c.name: stmt.excluded[c.name] for c in table.columns if c.name not in keys and not c.primary_key}
+        conn.execute(stmt.on_conflict_do_update(index_elements=keys, set_=set_) if set_ else stmt.on_conflict_do_nothing())
 
 
 def key_filter(table: Table, keys: list[str], values: list[tuple]):

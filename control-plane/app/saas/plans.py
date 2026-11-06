@@ -15,7 +15,7 @@ class Plan:
 _GROWTH = frozenset({"discovery", "inventory", "openapi_reconstruction", "anomaly_detection", "bola_engine",
                      "alerts", "slack", "dashboard", "agent_admin", "data_classification"})
 _ENTERPRISE = _GROWTH | frozenset({"ci_integration", "spec_drift", "advanced_policies", "mitigation", "reports",
-                                   "audit_export", "multi_tenant_admin", "ciso_dashboard"})
+                                   "audit_export", "multi_tenant_admin", "ciso_dashboard", "sso"})
 
 PLANS: dict[str, Plan] = {
     "growth": Plan("growth", 350, 5_000_000, 20, _GROWTH),
