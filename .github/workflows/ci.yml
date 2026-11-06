@@ -18,8 +18,21 @@ jobs:
         env: {TEST_DATABASE_URL: "postgresql+psycopg://postgres:pg@localhost:5432/shadowapi"}
       - uses: actions/setup-go@v5
         with: {go-version: "1.24"}
-      - run: cd detector && go vet ./... && go test ./...
+      - run: cd detector && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
       - run: cargo test --workspace
+      - name: Multi-tenant SaaS, whole system (real Go agent + control plane, no Docker)
+        run: python scripts/saas_demo.py --check
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: dashboard}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: dashboard/package-lock.json}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
   edge-gateway:
     runs-on: ubuntu-latest
     defaults: {run: {working-directory: edge-gateway}}
@@ -58,7 +71,9 @@ jobs:
           RUSTFLAGS="-C link-arg=-L$SYS/lib -C link-arg=-l$DRV -C link-arg=-l$LLVM -C link-arg=-Wl,-rpath,$SYS/lib" \
             cargo +nightly install bpf-linker --no-default-features --features "llvm-$MAJOR,no-llvm-linking"
       - run: cd probe/ebpf && cargo +nightly build --release
-      - run: sudo -E env "PATH=$PATH" ./scripts/ebpf_smoke.sh
+      # sudo resets HOME to /root, where no rustup toolchain exists (the nightly + rust-src above live in the runner's HOME):
+      # pass HOME/RUSTUP_HOME/CARGO_HOME through so the smoke script finds the same toolchain.
+      - run: sudo env "PATH=$PATH" "HOME=$HOME" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" ./scripts/ebpf_smoke.sh
   e2e:
     runs-on: ubuntu-latest
     steps:

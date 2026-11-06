@@ -21,6 +21,18 @@ Además del motor de observación, el repositorio incluye el **firewall perimetr
 
 Verificado: 945 pruebas del gateway (incluye reglas de detección con tráfico sintético y pruebas de no bloqueo de tráfico legítimo: 0 bloqueos sobre 3000 solicitudes legítimas generadas + 95 curadas, perfil `business`; informe en [`edge-gateway/docs/DETECTION_REPORT.md`](edge-gateway/docs/DETECTION_REPORT.md)), `mypy --strict`, `ruff` y `bandit` limpios, humo black-box por HTTP real y dentro de Docker Compose (`--profile edge`) con el control plane, y ráfagas concurrentes sin truncados. Las pruebas encontraron y corrigieron errores reales (respuestas reenviadas truncadas por una desconexión fabricada, RST al rechazar antes de leer el cuerpo, pérdida de eventos al apagar, baneo por IP que afectaba a otros tenants).
 
+## Agente Go y contrato de eventos
+
+El `detector` (Go) es la capa de recolección hacia el SaaS: normaliza y filtra antes de enviar (ruta plantillada, solo nombres de query, cabeceras en lista blanca, seudónimos HMAC por tenant, cuerpos solo con opt-in y redactados), con buffer acotado, reintentos con backoff+jitter, apagado ordenado y métricas Prometheus. Documentos: [auditoría Fase 0](docs/AUDIT_PHASE0.md) · [contrato de eventos v1](docs/event-contract-v1.md) · [configuración y operación](docs/agent-configuration.md). **Variables nuevas obligatorias:** `AGENT_TENANT_ID` y `AGENT_ID`.
+
+## Plataforma SaaS multi-tenant (fases 2-11)
+
+Sobre el motor existente, `control-plane/app/saas` añade la API `/v1` multi-tenant: ingesta del contrato v1 con idempotencia y cuotas, inventario y OpenAPI reconstruido por tenant, motor BOLA/IDOR por grafo (indicio → evidencia técnica → confirmada por una persona), Specification Drift con contratos publicados desde GitHub Actions/GitLab CI, clasificación de datos, políticas firmadas y versionadas, planes (Growth / Enterprise Core), roles, auditoría y un dashboard oscuro en `dashboard/` (React + Tremor, Geist/Inter). Los endpoints legacy no cambian. El agente puede ejecutarse como **proxy de enforcement en línea** (opt-in) que bloquea, limita tasa y enmascara respuestas con políticas firmadas.
+
+- Arquitectura y límites: [docs/SAAS_ARCHITECTURE.md](docs/SAAS_ARCHITECTURE.md) · API: [docs/SAAS_API.md](docs/SAAS_API.md) · Modelo de seguridad: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) · CI/CD: [docs/ci/](docs/ci)
+- Sistema completo sin Docker (agente Go real + control plane): `python scripts/saas_demo.py --check` · con dashboard: `python scripts/saas_demo.py` y `cd dashboard && npm ci && npm run dev`
+- Compose: `SAAS_SECRET_KEY` (≥ 32 caracteres) habilita webhooks y firma de políticas; `docker compose --profile ui up -d dashboard`.
+
 ## Componentes
 
 | Dir | Qué hace | Tecnología |

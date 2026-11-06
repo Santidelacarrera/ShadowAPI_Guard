@@ -12,6 +12,12 @@ HELP = {
     "shadowapi_ingest_failures_total": "Ingest batches rejected because ClickHouse was unavailable",
     "shadowapi_graphql_introspection_total": "GraphQL introspection queries observed",
     "shadowapi_findings_total": "New red team findings, by severity",
+    "shadowapi_v1_events_accepted_total": "v1 events newly stored",
+    "shadowapi_v1_events_rejected_total": "v1 events refused by validation",
+    "shadowapi_v1_duplicate_batches_total": "v1 batches acknowledged as duplicates (idempotent replay)",
+    "shadowapi_v1_scope_violations_total": "v1 requests whose declared tenant/agent differ from the credential",
+    "shadowapi_v1_quota_rejections_total": "v1 batches refused because the plan quota was reached",
+    "shadowapi_v1_incidents_total": "BOLA incidents created or escalated, by level",
 }
 
 
