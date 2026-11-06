@@ -53,6 +53,13 @@ services:
       <<: *secrets
       JWT_HS256_SECRET: ${JWT_SECRET:-dev-jwt-secret}
       CONTROL_PLANE_URL: http://control-plane:8000
+      # Agent identity (mandatory) and transport. Dev defaults; override for anything real.
+      AGENT_TENANT_ID: ${AGENT_TENANT_ID:-dev-tenant}
+      AGENT_ID: ${AGENT_ID:-dev-agent}
+      AGENT_ALLOW_INSECURE_TRANSPORT: "true"   # compose-internal plain http to the control plane
+      # The control plane infers schemas from (redacted) bodies; the agent sends none unless asked to.
+      AGENT_CAPTURE_BODIES: "true"
+      AGENT_PSEUDONYM_KEY: ${AGENT_PSEUDONYM_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}  # dev only
     depends_on:
       control-plane: {condition: service_healthy}
     healthcheck:

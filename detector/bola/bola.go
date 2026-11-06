@@ -22,8 +22,18 @@ type Rule struct {
 // Verdict is the outcome of inspecting one request.
 type Verdict struct {
 	Violation bool
-	Reason    string
+	Reason    string // human readable; contains identity/object VALUES, so it must never leave the process
 	Subject   string // value of the "sub" claim, when present
+	// Value-free description of the violated rule; safe to transmit.
+	Rule *RuleRef
+}
+
+// RuleRef names the violated rule without any identity or object value.
+type RuleRef struct {
+	Template string
+	Param    string
+	Claim    string
+	Learned  bool
 }
 
 // Detector evaluates requests against a set of ownership rules.
@@ -113,7 +123,8 @@ func (d *Detector) inspect(path, authorization string) (Verdict, map[string]any)
 				why = fmt.Sprintf("claim %q=%q does not own path segment %s=%q (learned rule for %s)",
 					r.Claim, got, strings.TrimPrefix(r.Param, "p"), want, r.Template)
 			}
-			return Verdict{true, why, sub}, claims
+			return Verdict{Violation: true, Reason: why, Subject: sub,
+				Rule: &RuleRef{Template: r.Template, Param: r.Param, Claim: r.Claim, Learned: r.Learned}}, claims
 		}
 	}
 	return Verdict{Subject: sub}, claims

@@ -111,7 +111,14 @@ spec:
         - name: detector
           image: shadowapi/detector:latest   # build from ./detector
           envFrom: [{secretRef: {name: shadowapi-secrets}}]
-          env: [{name: CONTROL_PLANE_URL, value: "http://control-plane:8000"}]
+          env:
+            - {name: CONTROL_PLANE_URL, value: "http://control-plane:8000"}
+            - {name: AGENT_ALLOW_INSECURE_TRANSPORT, value: "true"}   # in-cluster http; use https + AGENT_TLS_* for anything crossing a network boundary
+            - {name: AGENT_TENANT_ID, value: "change-me-tenant"}      # trusted identity of this deployment
+            - name: AGENT_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: AGENT_CAPTURE_BODIES, value: "true"}             # required by control-plane schema inference; bodies are redacted first
+            # AGENT_PSEUDONYM_KEY (>= 32 random bytes, hex/base64) comes from shadowapi-secrets
           ports: [{containerPort: 8081}]
           readinessProbe: {httpGet: {path: /healthz, port: 8081}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true}
