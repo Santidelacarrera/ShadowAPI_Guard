@@ -130,6 +130,20 @@ func (d *Detector) inspect(path, authorization string) (Verdict, map[string]any)
 	return Verdict{Subject: sub}, claims
 }
 
+// Subject returns the "sub" claim of a token (signature-verified when a Verifier is configured),
+// or "" when the header is empty, malformed or not authentic. It never learns or updates anything.
+func (d *Detector) Subject(authorization string) string {
+	if authorization == "" {
+		return ""
+	}
+	claims, err := d.claims(authorization)
+	if err != nil {
+		return ""
+	}
+	sub, _ := claims["sub"].(string)
+	return sub
+}
+
 func claimString(v any) string {
 	switch t := v.(type) {
 	case string:

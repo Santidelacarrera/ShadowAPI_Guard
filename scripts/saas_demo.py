@@ -18,16 +18,20 @@ import shutil
 import subprocess  # nosec B404 - test tooling
 import sys
 import tempfile
+import threading
 import time
 
 import httpx
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CP_PORT, AGENT_PORT, CH_PORT = 18000, 18081, 18123
+PROXY_INTAKE_PORT, PROXY_PORT, UPSTREAM_PORT = 18083, 18082, 18100
 CP = f"http://127.0.0.1:{CP_PORT}"
 AGENT = f"http://127.0.0.1:{AGENT_PORT}"
 PLATFORM = secrets.token_urlsafe(24)
 SAAS_KEY = secrets.token_urlsafe(48)
+PSEUDO_KEY = secrets.token_hex(32)   # one key per tenant: every agent of a tenant must share it to produce comparable references
 
 SPEC = {
     "openapi": "3.0.3", "info": {"title": "orders-api", "version": "2.4.0"},
@@ -48,6 +52,24 @@ SPEC = {
                                           "responses": {"200": {"description": "ok"}}}},
     },
 }
+
+
+class Upstream(BaseHTTPRequestHandler):
+    """The protected service the enforcement proxy sits in front of. Records what actually reaches it."""
+    seen: list[str] = []
+
+    def do_GET(self):  # noqa: N802
+        Upstream.seen.append(self.path)
+        body = json.dumps({"id": 1, "name": "n", "internal_salary": 9500000, "personal_email": "person@example.com",
+                           "items": [{"sku": "a", "cost": 3}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
 
 
 def jwt(sub: str) -> str:
@@ -112,7 +134,7 @@ def main() -> None:
         agent_env = {**base_env, "LISTEN_ADDR": f"127.0.0.1:{AGENT_PORT}", "AGENT_TENANT_ID": "acme", "AGENT_ID": "edge-eu-1",
                      "AGENT_SERVICE_NAME": "orders-api", "AGENT_ENVIRONMENT": "production", "AGENT_TRANSPORT": "v1",
                      "AGENT_SAAS_URL": CP, "AGENT_API_KEY": a["api_key"], "AGENT_ALLOW_INSECURE_TRANSPORT": "true",
-                     "AGENT_PSEUDONYM_KEY": secrets.token_hex(32), "AGENT_CAPTURE_BODIES": "true", "AGENT_FLUSH_INTERVAL": "150ms",
+                     "AGENT_PSEUDONYM_KEY": PSEUDO_KEY, "AGENT_CAPTURE_BODIES": "true", "AGENT_FLUSH_INTERVAL": "150ms",
                      "AGENT_POLICY_ENABLED": "true", "AGENT_POLICY_KEY": a["policy_key"], "AGENT_POLICY_INTERVAL": "2s",
                      "AGENT_QUERY_DUMMY": "", "AGENT_DIRECTION": "inbound"}
         procs.append(spawn([agent_bin], agent_env, ROOT, tmp / "agent.log"))
@@ -207,6 +229,57 @@ def main() -> None:
         wait_for(lambda: httpx.post(AGENT + "/decide", json={"method": "GET", "path": "/users/5", "subject": "99"}).json()["action"] == "allow",
                  "revocation to reach the agent", 30)
         check(True, "[ph8] revocation propagated to the agent")
+
+        # ---- REAL enforcement: a second agent runs as an inline proxy in front of a service ------------------------------
+        up = ThreadingHTTPServer(("127.0.0.1", UPSTREAM_PORT), Upstream)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        a2 = httpx.post(CP + "/v1/tenants/acme/agents", json={"agent_id": "edge-proxy-1"}, headers=admin).json()
+        px_env = {**agent_env, "LISTEN_ADDR": f"127.0.0.1:{PROXY_INTAKE_PORT}", "AGENT_ID": "edge-proxy-1", "AGENT_API_KEY": a2["api_key"],
+                  "AGENT_POLICY_KEY": a2["policy_key"], "AGENT_MODE": "proxy", "AGENT_ENFORCEMENT": "true",
+                  "AGENT_PROXY_LISTEN": f"127.0.0.1:{PROXY_PORT}", "AGENT_PROXY_UPSTREAM": f"http://127.0.0.1:{UPSTREAM_PORT}"}
+        procs.append(spawn([agent_bin], px_env, ROOT, tmp / "agent-proxy.log"))
+        PX = f"http://127.0.0.1:{PROXY_PORT}"
+        wait_for(lambda: httpx.get(f"http://127.0.0.1:{PROXY_INTAKE_PORT}/healthz").status_code == 200, "proxy agent")
+        r = httpx.get(PX + "/orders/100", headers={"Authorization": jwt("99")})
+        check(r.status_code == 200 and r.json()["internal_salary"] == 9500000, "[ph8] before any policy the proxy forwards the real response")
+
+        mallory_ref = mallory[0]["principal_ref"]
+        block = httpx.post(f"{CP}/v1/tenants/acme/policies", headers=admin, json={
+            "kind": "block_principal", "mode": "enforce", "targets": ["edge-proxy-1"], "reason": "demo: virtual patch",
+            "spec": {"principal_ref": mallory_ref, "route": "/users/{id}"}}).json()
+        mask = httpx.post(f"{CP}/v1/tenants/acme/data-protection/masking-proposal", headers=admin,
+                          json={"route": "/orders/{id}", "method": "GET", "mode": "enforce"})
+        check(mask.status_code == 201 and "internal_salary" in mask.json()["spec"]["fields"], "[ph7] masking policy proposed from the classification")
+        mask_pol = mask.json()
+        httpx.post(f"{CP}/v1/tenants/acme/policies/{mask_pol['policy_id']}/publish", headers=admin)
+        httpx.post(f"{CP}/v1/tenants/acme/policies/{block['policy_id']}/publish", headers=admin)
+
+        def enforced_states():
+            pols = {p["policy_id"]: p for p in httpx.get(f"{CP}/v1/tenants/acme/policies", headers=admin).json() if p["status"] == "published"}
+            ok = all(pols.get(i, {}).get("effective_state") == "enforced" for i in (block["policy_id"], mask_pol["policy_id"]))
+            return pols if ok else None
+
+        pols = wait_for(enforced_states, "the inline agent to confirm enforcement", 40)
+        check(all(a["enforced"] for a in pols[block["policy_id"]]["agents"]), "[ph8] the SaaS reports 'enforced' only because an inline agent confirmed it")
+        Upstream.seen.clear()
+        r = httpx.get(PX + "/users/5", headers={"Authorization": jwt("99")})
+        check(r.status_code == 403 and not Upstream.seen, "[ph8] REAL BLOCK: the attacker gets 403 and the service never sees the request")
+        r = httpx.get(PX + "/users/5", headers={"Authorization": jwt("1")})
+        check(r.status_code == 200 and Upstream.seen == ["/users/5"], "[ph8] legitimate users still reach the service")
+        r = httpx.get(PX + "/orders/100", headers={"Authorization": jwt("1")})
+        body = r.json()
+        check(r.status_code == 200 and body["internal_salary"] == "[MASKED]" and body["personal_email"] == "[MASKED]" and body["items"][0]["sku"] == "a",
+              f"[ph7] REAL MASKING: leaked fields never reach the client ({sorted(k for k, v in body.items() if v == '[MASKED]')})")
+        inc3 = httpx.get(f"{CP}/v1/tenants/acme/incidents", headers=admin).json()["items"]
+        check(any(i["id"] == mallory[0]["id"] for i in inc3), "[ph5] the incident feed still tracks the principal")
+        wait_for(lambda: httpx.get(f"{CP}/v1/tenants/acme/events?limit=500", headers=admin).json() and any(
+            e["event"].get("source") == "agent-proxy" and e["status"] == 403 for e in httpx.get(f"{CP}/v1/tenants/acme/events?limit=500", headers=admin).json()["items"]),
+            "blocked requests to be observed", 30)
+        check(True, "[ph8] refused requests are observed too (status 403, source agent-proxy)")
+        httpx.post(f"{CP}/v1/tenants/acme/policies/{block['policy_id']}/revoke", json={"reason": "demo done"}, headers=admin)
+        wait_for(lambda: httpx.get(PX + "/users/5", headers={"Authorization": jwt("99")}).status_code == 200, "revocation at the proxy", 30)
+        check(True, "[ph8] revocation lifts the block")
+        up.shutdown()
 
         metrics = httpx.get(AGENT + "/metrics").text
         check("shadowapi_agent_events_sent_total" in metrics and "shadowapi_agent_policies_active 0" in metrics, "[ph11] agent metrics expose delivery and policy state")

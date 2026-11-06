@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/santidelacarrera/shadowapi_guard/detector/bola"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/config"
+	"github.com/santidelacarrera/shadowapi_guard/detector/internal/enforce"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/normalize"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/pipeline"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/policy"
@@ -129,6 +131,43 @@ func run() int {
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10,
 	}
 
+	// Inline enforcement point (opt-in): a reverse proxy in front of the protected service.
+	var proxySrv *http.Server
+	var proxyErr chan error
+	if cfg.Proxy.Listen != "" {
+		if srv.Policy == nil {
+			log.Warn("proxy without policies: traffic is forwarded and observed, nothing can be enforced", "stream", "ops")
+		}
+		store := srv.Policy
+		if store == nil { // an empty store keeps the proxy code path uniform
+			store, err = policy.NewStore(policy.Options{TenantID: cfg.TenantID, AgentID: cfg.AgentID, Key: make([]byte, 32)})
+			if err != nil {
+				log.Error("proxy setup failed", "stream", "ops", "error", err.Error())
+				return 2
+			}
+		}
+		upstream, _ := url.Parse(cfg.Proxy.Upstream) // validated by config.Load
+		px, err := enforce.New(enforce.Options{Upstream: upstream, Store: store, Pseudo: pseudo, Subject: det.Subject, Metrics: metrics, Log: log,
+			MaxBodyBytes: cfg.Proxy.MaxBodyBytes, CaptureBodies: cfg.Privacy.CaptureBodies,
+			Observe: func(o enforce.Observation) {
+				srv.Handle(server.InEvent{Method: o.Method, Path: o.Path, Host: o.Host, Status: o.Status, RespBody: o.RespBody,
+					Authorization: o.Authorization, Source: "agent-proxy", ContentType: o.ContentType, DurationMS: o.DurationMS, RequestID: o.RequestID})
+			}})
+		if err != nil {
+			log.Error("proxy setup failed", "stream", "ops", "error", err.Error())
+			return 2
+		}
+		pln, err := net.Listen("tcp", cfg.Proxy.Listen)
+		if err != nil {
+			log.Error("cannot listen (proxy)", "stream", "ops", "addr", cfg.Proxy.Listen, "error", err.Error())
+			return 1
+		}
+		proxySrv = &http.Server{Handler: px, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
+		proxyErr = make(chan error, 1)
+		go func() { proxyErr <- proxySrv.Serve(pln) }()
+		log.Info("inline proxy listening", "stream", "ops", "listen", cfg.Proxy.Listen, "enforcing", cfg.Policy.Enforcement)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	learnerDone := startLearnerSaver(ctx, det)
@@ -154,10 +193,18 @@ func run() int {
 			log.Error("listener failed", "stream", "ops", "error", err.Error())
 			exit = 1
 		}
+	case err := <-proxyErr: // a nil channel (proxy disabled) never fires
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Error("proxy listener failed", "stream", "ops", "error", err.Error())
+			exit = 1
+		}
 	}
 	// Orderly shutdown: stop intake first, then drain the buffer, then persist state.
 	shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = hs.Shutdown(shCtx)
+	if proxySrv != nil {
+		_ = proxySrv.Shutdown(shCtx)
+	}
 	cancel()
 	stopPolicy()
 	if policyDone != nil {

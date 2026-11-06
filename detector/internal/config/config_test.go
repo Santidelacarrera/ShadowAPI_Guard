@@ -203,3 +203,19 @@ func TestPolicyClientRequiresV1KeyAndHonestEnforcement(t *testing.T) {
 		t.Fatal("policy key printed")
 	}
 }
+
+func TestInlineProxyIsExplicitAndConsistent(t *testing.T) {
+	proxy := []string{"AGENT_MODE", "proxy", "AGENT_PROXY_LISTEN", ":8082", "AGENT_PROXY_UPSTREAM", "http://orders:8080"}
+	c, err := Load(with(proxy...))
+	if err != nil || c.Proxy.Listen != ":8082" || c.Proxy.Upstream != "http://orders:8080" || c.Proxy.MaxBodyBytes != 1<<20 {
+		t.Fatalf("%v %+v", err, c.Proxy)
+	}
+	// never an implicit proxy: a passive agent cannot be given a proxy listener
+	mustFail(t, with("AGENT_PROXY_LISTEN", ":8082", "AGENT_PROXY_UPSTREAM", "http://orders:8080"), "AGENT_MODE=proxy")
+	mustFail(t, with("AGENT_MODE", "proxy", "AGENT_PROXY_LISTEN", ":8082"), "AGENT_PROXY_UPSTREAM")
+	mustFail(t, with("AGENT_MODE", "proxy", "AGENT_PROXY_LISTEN", ":8082", "AGENT_PROXY_UPSTREAM", "http://u:p@orders"), "without credentials")
+	mustFail(t, with("AGENT_MODE", "proxy", "AGENT_PROXY_LISTEN", ":8082", "AGENT_PROXY_UPSTREAM", "ftp://orders"), "http(s)")
+	mustFail(t, with("AGENT_MODE", "proxy", "AGENT_PROXY_LISTEN", ":8081", "AGENT_PROXY_UPSTREAM", "http://orders"), "must differ from LISTEN_ADDR")
+	mustFail(t, with("AGENT_PROXY_UPSTREAM", "http://orders"), "AGENT_PROXY_LISTEN is not")
+	mustFail(t, with(append(proxy, "AGENT_PROXY_MAX_BODY_BYTES", "10")...), "AGENT_PROXY_MAX_BODY_BYTES")
+}

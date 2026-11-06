@@ -1,11 +1,12 @@
 // Package policy receives mitigation policies from the SaaS, verifies them and answers
 // "what should happen to this request?" for an enforcement point.
 //
-// What this package does NOT do: block traffic. The agent is a passive observer; a decision is
-// only advice until an inline component (gateway/WAF/proxy) asks for it and acts on it. The
-// acknowledgement sent back to the SaaS therefore says `enforced=false` unless the operator
-// declared an inline path (AGENT_ENFORCEMENT with AGENT_MODE=proxy). Nothing here lets the SaaS
-// believe a request was blocked when it was only observed.
+// What this package does NOT do: block traffic. It only decides. A decision is advice until an
+// inline component acts on it: the agent's own reverse proxy (internal/enforce, AGENT_PROXY_*) or
+// an external gateway that calls /decide. The acknowledgement sent back to the SaaS therefore
+// says `enforced=false` unless the operator declared an inline path (AGENT_ENFORCEMENT with
+// AGENT_MODE=proxy). Nothing here lets the SaaS believe a request was blocked when it was only
+// observed.
 //
 // Security properties: every policy is HMAC-SHA256-signed with a key derived for this tenant and
 // agent (checked in constant time); versions only increase per policy id (a replayed older
@@ -255,8 +256,14 @@ func (s *Store) build(p Signed, now time.Time) (*active, Ack) {
 	switch p.Kind {
 	case KindBlockRoute, KindBlockPrincipal, KindRateLimit:
 	case KindMaskField:
-		ack.State, ack.Detail = "unsupported", "this agent observes traffic and cannot rewrite responses"
-		return nil, ack
+		if !s.o.Enforcement { // only the inline proxy can rewrite a response
+			ack.State, ack.Detail = "unsupported", "masking needs the inline enforcement proxy (AGENT_ENFORCEMENT with AGENT_PROXY_*); this agent only observes"
+			return nil, ack
+		}
+		if p.Mode == ModeEnforce && len(sp.Fields) == 0 {
+			ack.State, ack.Detail = "rejected", "mask_field without fields"
+			return nil, ack
+		}
 	default:
 		ack.State, ack.Detail = "unsupported", "unknown policy kind"
 		return nil, ack
@@ -323,6 +330,8 @@ func (s *Store) Decide(method, route, principalRef string) Decision {
 		}
 		d := Decision{PolicyID: id, Version: a.Version, Kind: a.Kind, Enforced: s.o.Enforcement && a.Mode == ModeEnforce}
 		switch a.Kind {
+		case KindMaskField:
+			continue // masking is applied to the response by MaskFields, it is not a request verdict
 		case KindBlockRoute, KindBlockPrincipal:
 			d.Action, d.Reason = ActionBlock, "matched "+a.Kind
 		case KindRateLimit:
@@ -342,6 +351,37 @@ func (s *Store) Decide(method, route, principalRef string) Decision {
 	}
 	return best
 }
+
+// MaskFields returns the response fields to mask for a route: the union of every live mask_field
+// policy in enforce mode that matches. It is empty unless this agent is a declared enforcement point.
+func (s *Store) MaskFields(method, route string) []string {
+	if !s.o.Enforcement {
+		return nil
+	}
+	now := s.o.Now()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range s.live {
+		if a.Kind != KindMaskField || a.Mode != ModeEnforce || now.After(a.expires) || now.Before(a.notBefore.Add(-time.Minute)) {
+			continue
+		}
+		if a.spec.Method != "" && a.spec.Method != "*" && a.spec.Method != method || !routeMatches(a.segments, route) {
+			continue
+		}
+		for _, f := range a.spec.Fields {
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// Enforcing reports whether this store belongs to a declared enforcement point.
+func (s *Store) Enforcing() bool { return s.o.Enforcement }
 
 // allow is a fixed-window counter per (policy, principal). The map is bounded: past maxBuckets the
 // table is reset, which can only make limiting more lenient, never block legitimate traffic.

@@ -215,14 +215,54 @@ func TestNotYetValidAndMalformed(t *testing.T) {
 }
 
 func TestUnsupportedKindsAreReportedNotGuessed(t *testing.T) {
-	s, _ := store(t, true)
+	s, _ := store(t, false)
 	acks, _ := s.Apply(env(signed("mask", 1, KindMaskField, ModeEnforce, `{"route":"/a","fields":["x"]}`),
 		signed("alien", 1, "teleport", ModeEnforce, `{}`)))
 	if len(acks) != 2 || acks[0].State != "unsupported" || acks[1].State != "unsupported" || s.Count() != 0 {
 		t.Fatalf("%+v", acks)
 	}
-	if !strings.Contains(acks[0].Detail, "cannot rewrite responses") {
+	if !strings.Contains(acks[0].Detail, "inline enforcement proxy") {
 		t.Fatal("the reason for not masking must be explicit")
+	}
+}
+
+func TestMaskFieldsOnlyForAnEnforcementPoint(t *testing.T) {
+	s, _ := store(t, true)
+	acks, _ := s.Apply(env(
+		signed("m1", 1, KindMaskField, ModeEnforce, `{"method":"GET","route":"/orders/{id}","direction":"response","fields":["internal_salary","user.email"]}`),
+		signed("m2", 1, KindMaskField, ModeEnforce, `{"method":"*","route":"/orders/{id}","fields":["internal_salary","tags[].secret"]}`),
+		signed("m3", 1, KindMaskField, ModeMonitor, `{"method":"*","route":"/orders/{id}","fields":["monitor_only"]}`),
+		signed("bad", 1, KindMaskField, ModeEnforce, `{"route":"/x","fields":[]}`)))
+	st := map[string]string{}
+	for _, a := range acks {
+		st[a.PolicyID] = a.State
+		if a.PolicyID == "m1" && !a.Enforced {
+			t.Fatal("an enforcement point must report enforced=true for an enforce-mode mask")
+		}
+		if a.PolicyID == "m3" && a.Enforced {
+			t.Fatal("monitor mode is never enforced")
+		}
+	}
+	if st["m1"] != "applied" || st["bad"] != "rejected" {
+		t.Fatalf("%v", st)
+	}
+	got := strings.Join(s.MaskFields("GET", "/orders/{id}"), ",")
+	if got != "internal_salary,user.email,tags[].secret" && got != "internal_salary,tags[].secret,user.email" && got != "tags[].secret,internal_salary,user.email" {
+		t.Fatalf("union of enforce-mode fields expected, got %s", got)
+	}
+	if strings.Contains(got, "monitor_only") {
+		t.Fatal("monitor-mode masks must not be applied")
+	}
+	if len(s.MaskFields("POST", "/orders/{id}")) != 2 || len(s.MaskFields("GET", "/other")) != 0 {
+		t.Fatal("method/route matching")
+	}
+	if d := s.Decide("GET", "/orders/{id}", ""); d.Action != ActionAllow {
+		t.Fatalf("masking is not a request verdict: %+v", d)
+	}
+	passive, _ := store(t, false)
+	passive.Apply(env(signed("m1", 1, KindMaskField, ModeEnforce, `{"route":"/a","fields":["x"]}`)))
+	if passive.MaskFields("GET", "/a") != nil || passive.Enforcing() {
+		t.Fatal("a passive agent never masks")
 	}
 }
 

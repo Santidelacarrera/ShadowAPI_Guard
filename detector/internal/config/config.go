@@ -45,6 +45,7 @@ type Config struct {
 	Privacy   Privacy
 	Intake    Intake
 	Policy    Policy
+	Proxy     Proxy
 	LogLevel  slog.Level
 }
 
@@ -87,6 +88,14 @@ type Policy struct {
 	Key         Secret
 	Interval    time.Duration
 	Enforcement bool
+}
+
+// Proxy configures the inline enforcement proxy (phase 8). It is opt-in and requires AGENT_MODE=proxy:
+// traffic only crosses the agent when the operator deliberately routes it there.
+type Proxy struct {
+	Listen       string
+	Upstream     string
+	MaxBodyBytes int64
 }
 
 type Intake struct {
@@ -228,6 +237,23 @@ func Load(getenv func(string) string) (*Config, error) {
 		} else if len(po.Key.Value()) < 32 {
 			l.fail("AGENT_POLICY_KEY is shorter than 32 characters")
 		}
+	}
+	px := &c.Proxy
+	px.Listen = l.str("AGENT_PROXY_LISTEN", "")
+	px.Upstream = l.str("AGENT_PROXY_UPSTREAM", "")
+	px.MaxBodyBytes = int64(l.integer("AGENT_PROXY_MAX_BODY_BYTES", 1<<20, 1024, 16<<20))
+	if px.Listen != "" {
+		if c.Mode != contract.ModeProxy {
+			l.fail("AGENT_PROXY_LISTEN requires AGENT_MODE=proxy: the agent never becomes an inline proxy implicitly")
+		}
+		if u, err := url.Parse(px.Upstream); err != nil || px.Upstream == "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			l.fail("AGENT_PROXY_UPSTREAM must be an absolute http(s) URL without credentials when AGENT_PROXY_LISTEN is set")
+		}
+		if px.Listen == c.ListenAddr {
+			l.fail("AGENT_PROXY_LISTEN must differ from LISTEN_ADDR (the intake)")
+		}
+	} else if px.Upstream != "" {
+		l.fail("AGENT_PROXY_UPSTREAM is set but AGENT_PROXY_LISTEN is not")
 	}
 	if po.Enforcement && (!po.Enabled || c.Mode != contract.ModeProxy) {
 		l.fail("AGENT_ENFORCEMENT=true requires AGENT_POLICY_ENABLED=true and AGENT_MODE=proxy: a passive agent cannot enforce anything")

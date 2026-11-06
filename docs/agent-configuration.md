@@ -76,7 +76,19 @@ Solo con `AGENT_TRANSPORT=v1`. El agente consulta `GET /v1/agent/policies`, **ve
 | `AGENT_POLICY_INTERVAL` | `30s` | Sondeo (2 s–1 h) con jitter |
 | `AGENT_ENFORCEMENT` | `false` | Declara que un componente **en línea** actúa sobre `/decide`. Exige `AGENT_POLICY_ENABLED=true` y `AGENT_MODE=proxy`; si no, el arranque falla |
 
-Sin `AGENT_ENFORCEMENT` el agente es pasivo: sus acuses llevan `enforced=false` y `/decide` devuelve `monitor` (nunca `block`) aunque una política sea de modo `enforce`. Tipos soportados: `block_route`, `block_principal`, `rate_limit`; `mask_field` se reporta `unsupported` (el agente no reescribe respuestas).
+Sin `AGENT_ENFORCEMENT` el agente es pasivo: sus acuses llevan `enforced=false` y `/decide` devuelve `monitor` (nunca `block`) aunque una política sea de modo `enforce`. Tipos soportados: `block_route`, `block_principal`, `rate_limit`; `mask_field` solo con el proxy en línea (ver abajo): un agente pasivo lo reporta `unsupported`.
+
+### Proxy de enforcement en línea (opt-in)
+
+El agente **nunca** se convierte en proxy por sí solo. Para aplicar políticas de verdad hay que ponerlo delante del servicio y declararlo:
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `AGENT_PROXY_LISTEN` | — | Dirección donde escucha el proxy (p. ej. `:8082`); requiere `AGENT_MODE=proxy` y distinta de `LISTEN_ADDR` |
+| `AGENT_PROXY_UPSTREAM` | — | Servicio protegido (`http(s)://…`, sin credenciales) |
+| `AGENT_PROXY_MAX_BODY_BYTES` | `1 MiB` | Tope de cuerpo para enmascarar/capturar (1 KiB–16 MiB) |
+
+Con `AGENT_POLICY_ENABLED=true` y `AGENT_ENFORCEMENT=true`, cada petición se decide **antes** de llegar al servicio: `block_route`/`block_principal` → `403`, `rate_limit` → `429` + `Retry-After`; los `mask_field` en modo `enforce` reescriben las respuestas JSON (`"[MASKED]"`, rutas tipo `user.email`, `items[].cost`). Las políticas en modo `monitor` nunca bloquean. **Falla cerrado**: si aplica un enmascarado y la respuesta no se puede enmascarar de forma fiable (JSON inválido, comprimida, mayor que el tope) el cliente recibe `502`, no datos sin enmascarar. El proxy pide `Accept-Encoding: identity` al servicio, no usa proxies de entorno, no filtra URLs en errores y observa también lo que rechaza (estado real, `source=agent-proxy`) por el mismo pipeline de privacidad. Probado de extremo a extremo en `scripts/saas_demo.py` (el servicio nunca ve la petición bloqueada).
 
 Endpoints adicionales: `POST /decide` (`{method, path|route, principal_ref|subject}` → `{action: allow|monitor|block|rate_limit, policy_id, enforced, reason}`; `subject` se seudonimiza localmente y solo vive en memoria) y `GET /policies` (políticas vivas, sin firmas). Ambos respetan `AGENT_INTAKE_TOKEN`. Métricas: `policy_decisions_total{action}`, `policy_rejected_total{reason}`, `policy_sync_total{result}`, `policies_active`.
 
