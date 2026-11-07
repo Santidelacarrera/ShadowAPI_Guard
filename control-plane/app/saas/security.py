@@ -116,14 +116,17 @@ def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool
             if cfg and plans.has_feature(tenant["plan"], "sso"):
                 ident = oidc.identify(cfg, token)
                 # with SCIM on, the identity must be a provisioned, still-active user: deprovisioning is effective immediately
-                if ident and directory.admit(tenant, ident["sub"], ident["email"])[0]:
-                    role, actor = ident["role"], ident["actor"]
+                if ident:
+                    ok, uid = directory.admit(tenant, ident["sub"], ident["email"])
+                    eff = directory.effective_role(tenant, uid, ident["role"]) if ok else None
+                    if eff:
+                        role, actor = eff, ident["actor"]
         elif token.startswith("sas_") and tenant is not None and tenant["status"] == "active" and plans.has_feature(tenant["plan"], "sso"):
             # session issued after a SAML login (stored server-side so it can be revoked)
             from . import directory
             sess = directory.session_for(token, tenant_id)
             if sess and directory.user_still_active(tenant, sess["user_id"]):
-                role, actor = sess["role"], sess["actor"]
+                role, actor = directory.effective_role(tenant, sess["user_id"], sess["role"]) or "", sess["actor"]
         elif token.startswith("sat_"):
             with db.get_engine().connect() as c:
                 row = c.execute(select(models.api_tokens).where(models.api_tokens.c.token_hash == digest(token))).first()

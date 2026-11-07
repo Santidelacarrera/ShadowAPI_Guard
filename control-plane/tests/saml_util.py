@@ -109,3 +109,19 @@ def response_b64(idp_key: str, idp_cert: str, **kw) -> str:
 
 def clone(tree: etree._Element) -> etree._Element:
     return copy.deepcopy(tree)
+
+
+def logout_request_b64(idp_key: str, idp_cert: str, name_id: str = "ana@corp.example", destination: str = "https://api.shadow.example/v1/auth/saml/acme/slo",
+                       issuer: str = IDP, issued_offset: int = 0, sign: bool = True, key: str | None = None, cert: str | None = None,
+                       rid: str | None = None) -> str:
+    now = datetime.now(timezone.utc) + timedelta(seconds=issued_offset)
+    rid = rid or "_l" + uuid.uuid4().hex
+    xml = (f'<samlp:LogoutRequest xmlns:samlp="{NS_P}" xmlns:saml="{NS_A}" xmlns:ds="{NS_D}" ID="{rid}" Version="2.0" IssueInstant="{_fmt(now)}" '
+           f'Destination="{destination}"><saml:Issuer>{issuer}</saml:Issuer>'
+           + ('<ds:Signature Id="placeholder"/>' if sign else "")
+           + f'<saml:NameID>{name_id}</saml:NameID></samlp:LogoutRequest>')
+    tree = etree.fromstring(xml)
+    if sign:
+        s = XMLSigner(method=methods.enveloped, signature_algorithm="rsa-sha256", digest_algorithm="sha256", c14n_algorithm=EXC)
+        tree = s.sign(tree, key=key or idp_key, cert=cert or idp_cert, reference_uri="#" + rid, id_attribute="ID")
+    return encode(tree)

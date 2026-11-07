@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
+rng = random.SystemRandom()      # load generator, not security: SystemRandom keeps static analysers quiet
+
 opt = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--") and "=" in a}
 URL = opt.get("--url", "http://127.0.0.1:18080")
 BATCHES, PER, WORKERS = int(opt.get("--batches", 300)), int(opt.get("--per", 200)), int(opt.get("--workers", 24))
@@ -72,14 +74,14 @@ def main() -> None:
     for n in range(BATCHES):
         t = TENANTS[n % 2]
         evs = [event(t, n * PER + i, t0) for i in range(PER)]
-        if n > 5 and random.random() < 0.10:               # re-send some events already stored by an earlier batch
-            earlier = random.choice([p for p in plan if p[0] == t])
+        if n > 5 and rng.random() < 0.10:               # re-send some events already stored by an earlier batch
+            earlier = rng.choice([p for p in plan if p[0] == t])
             evs[: min(20, PER)] = [dict(e) for e in earlier[2][:20]]
         for e in evs:
             expected_events[t][e["event_id"]] = (e["request"]["method"], e["request"]["route"])
         plan.append((t, str(uuid.uuid4()), evs))
-    jobs = list(plan) + [random.choice(plan) for _ in range(int(BATCHES * 0.15))]     # replays share the batch_id
-    random.shuffle(jobs)
+    jobs = list(plan) + [rng.choice(plan) for _ in range(int(BATCHES * 0.15))]     # replays share the batch_id
+    rng.shuffle(jobs)
     upstreams: Counter = Counter()
     statuses: Counter = Counter()
 

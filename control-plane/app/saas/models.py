@@ -297,6 +297,7 @@ sso_sessions = Table(
     Column("user_id", String(36), nullable=True),
     Column("role", String(16), nullable=False),
     Column("actor", String(160), nullable=False),
+    Column("subject", String(256), nullable=True),               # SAML NameID, so a LogoutRequest can find the sessions to end
     Column("created_at", TS, nullable=False),
     Column("expires_at", TS, nullable=False),
     Column("revoked_at", TS, nullable=True),
@@ -316,3 +317,23 @@ saml_assertions = Table(
     Column("assertion_id", String(128), primary_key=True),
     Column("expires_at", TS, nullable=False),
 )
+
+sso_groups = Table(
+    "saas_sso_groups", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("group_id", String(36), primary_key=True),
+    Column("display_name", String(256), nullable=False),
+    Column("external_id", String(256), nullable=True),
+    Column("created_at", TS, nullable=False),
+    Column("updated_at", TS, nullable=False),
+    Index("ux_saas_sso_groups_name", "tenant_id", "display_name", unique=True),
+)
+
+sso_group_members = Table(
+    "saas_sso_group_members", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("group_id", String(36), primary_key=True),
+    Column("user_id", String(36), primary_key=True),
+    Index("ix_saas_sso_group_members_user", "tenant_id", "user_id"),
+)
+

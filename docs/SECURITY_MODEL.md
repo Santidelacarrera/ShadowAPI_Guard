@@ -34,7 +34,7 @@ Alcance: agente Go (`detector/`), API SaaS (`control-plane/app/saas`) y dashboar
 Auditoría (`saas_audit_log`): alta de tenants/agentes/tokens, rotaciones, revocaciones, cambios de ajustes e integraciones, contratos, decisiones sobre incidentes y drift, todo el ciclo de políticas (incluidos acks de agentes), supresiones y violaciones de ámbito. Nunca registra secretos, valores de PII ni cuerpos (verificado: `test_secrets_never_appear_in_responses_or_audit`).
 
 ## Límites (lo que NO está cubierto)
-- SSO: OIDC y SAML 2.0 (SP-initiated), SCIM 2.0 solo Users; sin logout único ni SCIM Groups; la MFA es la del IdP. Los tokens `sat_` son bearer de larga duración: guárdalos como secretos. Sin SCIM, revocar a un usuario en el IdP surte efecto al caducar su ID token; **con SCIM activo, en la siguiente petición**.
+- SSO: OIDC y SAML 2.0 (SP-initiated, con logout único opcional), SCIM 2.0 Users y Groups (los grupos pueden decidir los roles); el AuthnRequest no va firmado; la MFA es la del IdP. Los tokens `sat_` son bearer de larga duración: guárdalos como secretos. Sin SCIM, revocar a un usuario en el IdP surte efecto al caducar su ID token; **con SCIM activo, en la siguiente petición**.
 - La confidencialidad de la seudonimización depende de proteger `AGENT_PSEUDONYM_KEY`; es seudonimización, no anonimización.
 - `SAAS_SECRET_KEY` es un secreto maestro único: su rotación invalida firmas y webhooks (re-enrolamiento). No hay KMS/HSM ni rotación escalonada.
 - No hay protección anti-DoS de red; el rate limit por agente es en memoria y por proceso (con varias réplicas el límite efectivo se multiplica).

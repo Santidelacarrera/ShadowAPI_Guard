@@ -114,7 +114,7 @@ def reset_cache() -> None:
 def authenticate(cfg: dict, token: str) -> tuple[str, str] | None:
     """Validate `token` against a tenant's (already validated) OIDC config. Returns (role, actor) or None."""
     ident = identify(cfg, token)
-    return (ident["role"], ident["actor"]) if ident else None
+    return (ident["role"], ident["actor"]) if ident and ident["role"] else None
 
 
 def identify(cfg: dict, token: str) -> dict | None:
@@ -135,9 +135,7 @@ def identify(cfg: dict, token: str) -> dict | None:
                             options={"require": ["exp", "iss", "aud", "sub"], "verify_signature": True})
     except jwt.PyJWTError:
         return None
-    role = map_role(cfg, claims)
-    if role is None:
-        return None
+    role = map_role(cfg, claims)       # may be None: with SCIM group roles the role comes from the directory instead
     email = claims.get("email") if isinstance(claims.get("email"), str) and claims.get("email_verified") is not False else None
     who = email or claims["sub"]
     return {"role": role, "actor": f"oidc:{str(who)[:120]}", "sub": str(claims["sub"])[:256], "email": email}

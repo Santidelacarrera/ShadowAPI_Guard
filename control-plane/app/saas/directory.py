@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, select, update
 
 from .. import db
 from . import models
-from .security import digest, new_secret
+from .security import ROLE_RANK, digest, new_secret
 from .store import jloads, utcnow
 
 MAX_USERS_PER_TENANT = 50_000
@@ -51,6 +51,11 @@ def scim_token_ok(tenant: dict | None, presented: str) -> bool:
     if not st.get("enabled") or not st.get("token_hash") or not presented.startswith("scim_"):
         return False
     return hmac.compare_digest(digest(presented), st["token_hash"])
+
+
+def group_roles(tenant: dict | None) -> dict[str, str]:
+    """SCIM group display name -> role. Empty means SCIM groups do not decide roles (the IdP claim / attribute does)."""
+    return scim_state(tenant).get("group_roles") or {}
 
 
 # ---- users ---------------------------------------------------------------------------------------------------------------
@@ -129,6 +134,27 @@ def admit(tenant: dict, subject: str, email: str | None, *, record_login: bool =
         return True, user["user_id"]
 
 
+def effective_role(tenant: dict, user_id: str | None, claimed: str | None) -> str | None:
+    """The role a request runs with.
+
+    Without SCIM group roles the role is whatever the IdP claim/attribute mapped to. With them, SCIM groups are the single source
+    of truth: the highest role among the user's groups that are in the map, and NOTHING if there is none (the claim cannot
+    add privileges). A change of group membership therefore takes effect on the next request, for OIDC and for SAML sessions."""
+    mapping = group_roles(tenant)
+    if not mapping:
+        return claimed
+    if not user_id:
+        return None
+    with db.get_engine().connect() as c:
+        names = [r.display_name for r in c.execute(
+            select(models.sso_groups.c.display_name).join(
+                models.sso_group_members, (models.sso_group_members.c.tenant_id == models.sso_groups.c.tenant_id)
+                & (models.sso_group_members.c.group_id == models.sso_groups.c.group_id))
+            .where(models.sso_group_members.c.tenant_id == tenant["id"], models.sso_group_members.c.user_id == user_id))]
+    roles = [mapping[n] for n in names if n in mapping]
+    return max(roles, key=lambda r: ROLE_RANK[r]) if roles else None
+
+
 def user_still_active(tenant: dict, user_id: str | None) -> bool:
     """For stored sessions: with SCIM on, the session dies with the user."""
     if not scim_enabled(tenant):
@@ -142,7 +168,8 @@ def user_still_active(tenant: dict, user_id: str | None) -> bool:
 
 # ---- sessions issued after a SAML login -----------------------------------------------------------------------------------
 
-def issue_session(tenant_id: str, user_id: str | None, role: str, actor: str, ttl: timedelta, hard_stop: datetime | None = None) -> tuple[str, datetime]:
+def issue_session(tenant_id: str, user_id: str | None, role: str, actor: str, ttl: timedelta, hard_stop: datetime | None = None,
+                  subject: str | None = None) -> tuple[str, datetime]:
     token = "sas_" + secrets.token_urlsafe(32)
     now = utcnow()
     expires = now + ttl
@@ -151,7 +178,8 @@ def issue_session(tenant_id: str, user_id: str | None, role: str, actor: str, tt
     with db.get_engine().begin() as c:
         c.execute(delete(models.sso_sessions).where(models.sso_sessions.c.tenant_id == tenant_id, models.sso_sessions.c.expires_at < now - timedelta(days=1)))
         c.execute(models.sso_sessions.insert().values(token_hash=digest(token), tenant_id=tenant_id, user_id=user_id, role=role,
-                                                      actor=actor[:160], created_at=now, expires_at=expires))
+                                                      actor=actor[:160], subject=(subject or None) and subject[:256],
+                                                      created_at=now, expires_at=expires))
     return token, expires
 
 
@@ -164,6 +192,20 @@ def session_for(token: str, tenant_id: str) -> dict | None:
     if exp <= utcnow():
         return None
     return _row(r)
+
+
+def revoke_subject_sessions(tenant_id: str, subject: str) -> int:
+    """End every live session of a SAML subject (IdP-initiated single logout)."""
+    with db.get_engine().begin() as c:
+        return c.execute(update(models.sso_sessions).where(
+            models.sso_sessions.c.tenant_id == tenant_id, models.sso_sessions.c.subject == subject,
+            models.sso_sessions.c.revoked_at.is_(None)).values(revoked_at=utcnow())).rowcount
+
+
+def session_subject(token: str) -> str | None:
+    with db.get_engine().connect() as c:
+        r = c.execute(select(models.sso_sessions.c.subject).where(models.sso_sessions.c.token_hash == digest(token))).first()
+    return r.subject if r else None
 
 
 def revoke_session(token: str) -> bool:

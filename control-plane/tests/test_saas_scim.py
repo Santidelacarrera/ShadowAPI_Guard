@@ -136,7 +136,7 @@ def test_the_scim_token_digest_is_not_exposed_in_settings(client, acme, scim):
 
 def test_discovery_endpoints(client, scim):
     assert client.get(BASE + "/ServiceProviderConfig", headers=scim).json()["bulk"]["supported"] is False
-    assert client.get(BASE + "/ResourceTypes", headers=scim).json()["totalResults"] == 1
+    assert client.get(BASE + "/ResourceTypes", headers=scim).json()["totalResults"] == 2
 
 
 def test_oversized_and_malformed_bodies(client, scim):

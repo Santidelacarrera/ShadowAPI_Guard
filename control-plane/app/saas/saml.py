@@ -94,7 +94,8 @@ def _canonical_cert(pem: str) -> str:
 
 
 def validate_config(cfg: dict, allow_loopback_http: bool = False) -> dict:
-    allowed = {"idp_entity_id", "sso_url", "idp_certs", "sp_entity_id", "acs_url", "role_attribute", "role_map", "default_role", "enabled", "return_url"}
+    allowed = {"idp_entity_id", "sso_url", "idp_certs", "sp_entity_id", "acs_url", "role_attribute", "role_map", "default_role", "enabled", "return_url",
+               "slo_url", "idp_slo_url"}
     extra = set(cfg) - allowed
     if extra:
         raise SAMLConfigError(f"unexpected fields: {sorted(extra)}")
@@ -119,7 +120,11 @@ def validate_config(cfg: dict, allow_loopback_http: bool = False) -> dict:
     attr = str(cfg.get("role_attribute", "groups"))
     if not attr or len(attr) > 300:
         raise SAMLConfigError("role_attribute is malformed")
-    return {"idp_entity_id": idp, "sso_url": cfg["sso_url"], "idp_certs": [_canonical_cert(c) for c in certs], "sp_entity_id": sp,
+    for name in ("slo_url", "idp_slo_url"):
+        if cfg.get(name) is not None and not _url_ok(str(cfg[name]), allow_loopback_http):
+            raise SAMLConfigError(f"{name} must be an https URL without credentials")
+    return {"slo_url": cfg.get("slo_url"), "idp_slo_url": cfg.get("idp_slo_url"),
+            "idp_entity_id": idp, "sso_url": cfg["sso_url"], "idp_certs": [_canonical_cert(c) for c in certs], "sp_entity_id": sp,
             "acs_url": cfg["acs_url"], "role_attribute": attr, "role_map": role_map, "default_role": default,
             "enabled": bool(cfg.get("enabled", True)), "return_url": cfg["return_url"]}
 
@@ -332,6 +337,90 @@ def verify_response(cfg: dict, response_b64: str, now: datetime) -> Assertion:
     if email is not None and not re.fullmatch(r"[^@\s]{1,128}@[^@\s]{1,200}", email):
         email = None
     return Assertion(aid, irt, name_id, email, attrs.get(cfg["role_attribute"], []), end, session_end, attrs)
+
+
+# ---- single logout ---------------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LogoutRequest:
+    request_id: str
+    name_id: str
+    not_on_or_after: datetime
+
+
+def _esc(s: str) -> str:
+    return s.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _redirect(url: str, param: str, xml: str, relay: str | None) -> str:
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    deflated = c.compress(xml.encode()) + c.flush()
+    sep = "&" if "?" in url else "?"
+    out = f'{url}{sep}{param}={quote(base64.b64encode(deflated).decode(), safe="")}'
+    return out + (f"&RelayState={quote(relay, safe='')}" if relay else "")
+
+
+def build_logout_response(cfg: dict, in_response_to: str, now: datetime, relay: str | None) -> str:
+    """Redirect-binding answer to an IdP LogoutRequest (unsigned, as declared in our metadata)."""
+    xml = (f'<samlp:LogoutResponse xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{new_request_id()}" Version="2.0" '
+           f'IssueInstant="{now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}" Destination="{_esc(cfg["idp_slo_url"])}" '
+           f'InResponseTo="{_esc(in_response_to)}"><saml:Issuer>{_esc(cfg["sp_entity_id"])}</saml:Issuer><samlp:Status>'
+           f'<samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:LogoutResponse>')
+    return _redirect(cfg["idp_slo_url"], "SAMLResponse", xml, relay)
+
+
+def build_logout_request(cfg: dict, name_id: str, now: datetime) -> str:
+    """SP-initiated logout: ask the IdP to end its own session as well."""
+    xml = (f'<samlp:LogoutRequest xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{new_request_id()}" Version="2.0" '
+           f'IssueInstant="{now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}" Destination="{_esc(cfg["idp_slo_url"])}">'
+           f'<saml:Issuer>{_esc(cfg["sp_entity_id"])}</saml:Issuer><saml:NameID>{_esc(name_id)}</saml:NameID></samlp:LogoutRequest>')
+    return _redirect(cfg["idp_slo_url"], "SAMLRequest", xml, None)
+
+
+def verify_logout_request(cfg: dict, request_b64: str, now: datetime) -> LogoutRequest:
+    """Validate an IdP-initiated LogoutRequest (POST binding). It must be signed by a pinned certificate: honouring unsigned
+    requests would let anyone end other people sessions."""
+    try:
+        raw = base64.b64decode(request_b64, validate=True)
+    except (ValueError, TypeError):
+        raise SAMLError("bad_base64") from None
+    root = _parse(raw)
+    if root.tag != _q("samlp", "LogoutRequest"):
+        raise SAMLError("not_a_logout_request")
+    sigs = root.findall(".//" + _q("ds", "Signature"))
+    if len(sigs) != 1 or sigs[0].getparent() is not root:
+        raise SAMLError("unsigned" if not sigs else "unexpected_signature_position")
+    config = SignatureConfiguration(require_x509=True, location="./", expect_references=1,
+                                    signature_methods=ALLOWED_SIGNATURES, digest_algorithms=ALLOWED_DIGESTS)
+    signed = None
+    for pem in cfg["idp_certs"]:
+        try:
+            res = XMLVerifier().verify(root, x509_cert=pem, expect_config=config, id_attribute="ID")
+        except (SignXMLException, ValueError, etree.LxmlError):
+            continue
+        if isinstance(res, list) or res.signed_xml is None or res.signed_xml.tag != _q("samlp", "LogoutRequest"):
+            raise SAMLError("unexpected_references")
+        signed = res.signed_xml
+        break
+    if signed is None:
+        raise SAMLError("bad_signature")
+    rid = signed.get("ID")
+    if signed.get("Version") != "2.0" or not rid or len(rid) > 128:
+        raise SAMLError("missing_id")
+    if _text(signed.find(_q("saml", "Issuer")), "missing_issuer") != cfg["idp_entity_id"]:
+        raise SAMLError("issuer_mismatch")
+    if cfg.get("slo_url") and signed.get("Destination") != cfg["slo_url"]:
+        raise SAMLError("destination_mismatch")
+    issued = _time(signed.get("IssueInstant"), "bad_issue_instant")
+    if abs(now - issued) > timedelta(minutes=10):
+        raise SAMLError("stale_request")
+    end = _time(signed.get("NotOnOrAfter"), "bad_time") if signed.get("NotOnOrAfter") else issued + timedelta(minutes=10)
+    if end + SKEW <= now:
+        raise SAMLError("expired")
+    name_id = _text(signed.find(_q("saml", "NameID")), "bad_nameid")
+    if len(name_id) > 256:
+        raise SAMLError("bad_nameid")
+    return LogoutRequest(rid, name_id, end)
 
 
 def map_role(cfg: dict, groups: list[str]) -> str | None:

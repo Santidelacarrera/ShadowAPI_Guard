@@ -12,6 +12,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.main import app
+from app.saas import routes_admin, routes_agent, routes_sso, routes_tenant
 from app.saas import plans
 from app.saas.security import ROLE_RANK
 from saas_util import Tenant
@@ -19,7 +20,7 @@ from saas_util import Tenant
 # The ONLY /v1 routes allowed to be reachable without a credential. Each does its own validation (see its module).
 PUBLIC = {
     ("GET", "/v1/auth/oidc/config"), ("GET", "/v1/auth/sso/methods"),
-    ("GET", "/v1/auth/saml/{tenant_id}/metadata"), ("GET", "/v1/auth/saml/{tenant_id}/login"), ("POST", "/v1/auth/saml/{tenant_id}/acs"),
+    ("GET", "/v1/auth/saml/{tenant_id}/metadata"), ("GET", "/v1/auth/saml/{tenant_id}/login"), ("POST", "/v1/auth/saml/{tenant_id}/acs"), ("POST", "/v1/auth/saml/{tenant_id}/slo"),
     ("POST", "/v1/auth/logout"),
     ("POST", "/v1/tenants/{tenant_id}/contracts/webhook"),       # authenticated by HMAC signature / GitLab token, tested below
 }
@@ -36,12 +37,19 @@ def _authz(dependant) -> dict | None:
     return None
 
 
+# Read the routers themselves, not `app.routes`: recent FastAPI versions wrap included routers lazily, so the app's route list
+# no longer exposes individual routes (the matrix silently became empty in CI). Router paths already include their prefix.
+ROUTERS = (routes_agent.router, routes_admin.router, routes_admin.auth_router, routes_tenant.router,
+           routes_sso.admin_router, routes_sso.auth_router, routes_sso.scim_router)
+
+
 def routes():
     out = []
-    for r in app.routes:
-        if isinstance(r, APIRoute) and r.path.startswith("/v1"):
-            for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
-                out.append((m, r.path, _authz(r.dependant)))
+    for router in ROUTERS:
+        for r in router.routes:
+            if isinstance(r, APIRoute) and r.path.startswith("/v1"):
+                for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
+                    out.append((m, r.path, _authz(r.dependant)))
     return out
 
 
@@ -62,6 +70,14 @@ def call(client, method, path, headers=None):
 
 def test_the_matrix_covers_the_whole_api():
     assert len(ROUTES) > 60 and len(TENANT_ROUTES) > 40
+
+
+def test_no_v1_route_is_registered_outside_the_audited_routers():
+    """Every /v1 path the live OpenAPI document exposes must come from one of the routers above."""
+    audited = {r.path for router in ROUTERS for r in router.routes if isinstance(r, APIRoute)}
+    exposed = {p for p in app.openapi()["paths"] if p.startswith("/v1")}
+    assert exposed <= audited, f"v1 paths outside the matrix: {sorted(exposed - audited)}"
+    assert len(exposed) > 50
 
 
 def test_every_v1_route_declares_an_access_policy_or_is_explicitly_public():

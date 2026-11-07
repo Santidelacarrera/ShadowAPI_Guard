@@ -111,8 +111,17 @@ export async function startSaml(tenant: string): Promise<void> {
   window.location.assign(m.saml.login_url);
 }
 
-export function revokeServerSession(token: string): void {
-  if (token.startsWith("sas_")) void fetch("/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+/** End a SAML session on the server. If the tenant configured single logout, the server returns the IdP logout URL and the
+ *  browser is sent there so the IdP session ends too (SP-initiated SLO). Only https (or local dev) URLs are followed. */
+export async function revokeServerSession(token: string): Promise<void> {
+  if (!token.startsWith("sas_")) return;
+  try {
+    const r = await fetch("/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+    const url = r.ok ? ((await r.json()) as { idp_logout_url?: string }).idp_logout_url : undefined;
+    if (url && (url.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url))) window.location.assign(url);
+  } catch {
+    /* the local session is cleared by the caller regardless */
+  }
 }
 
 export async function discover(issuer: string): Promise<Discovery> {
