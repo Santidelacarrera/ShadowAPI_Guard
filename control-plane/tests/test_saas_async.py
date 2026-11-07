@@ -1,15 +1,13 @@
 """Asynchronous analysis (ANALYSIS_MODE=async): same results as sync, durable queue, ordering, poison handling, worker."""
 import json
-import time
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select, update
-
 from app import db, metrics
 from app.saas import analysis, models
 from app.saas.store import utcnow
 from saas_util import PLATFORM, Tenant, event
+from sqlalchemy import select, update
 
 SPEC = {"openapi": "3.0.3", "info": {"title": "o", "version": "1"}, "paths": {"/orders/{orderId}": {"get": {
     "parameters": [{"name": "orderId", "in": "path", "required": True, "schema": {"type": "string"}}],
@@ -202,3 +200,32 @@ def test_backlog_is_exposed_to_operators(client, saas_env, async_env, monkeypatc
     t.send([event("acme", "agent-1")])
     text = client.get("/metrics", headers=PLATFORM).text
     assert "shadowapi_v1_analysis_pending 1" in text and "shadowapi_v1_analysis_lag_seconds" in text
+
+
+def test_a_deadlock_or_lost_connection_never_burns_attempts_or_drops_events(tenant_a, monkeypatch):
+    """Found by scripts/load_multi.py: contention between replicas used to be counted as a failed attempt and, after three,
+    the batch was discarded. A transient database error must roll back, keep every pending row and keep its attempt count."""
+    from sqlalchemy.exc import OperationalError
+    tenant_a.send([event("acme", "agent-1", route="/orders/{id}", objects=("o1",), principal="p") for _ in range(3)])
+    n = pending_count()
+    assert n == 3
+
+    def boom(*a, **k):
+        raise OperationalError("deadlock detected", {}, Exception("40P01"))
+    real = analysis.derive
+    monkeypatch.setattr(analysis, "derive", boom)
+    for _ in range(analysis.MAX_ATTEMPTS + 2):
+        assert analysis.run_once() == 0
+    with db.get_engine().connect() as c:
+        rows = c.execute(select(models.pending)).fetchall()
+    assert len(rows) == n and all(r.attempts == 0 for r in rows)
+    monkeypatch.setattr(analysis, "derive", real)
+    assert analysis.drain() == n and pending_count() == 0
+
+
+def test_the_worker_skips_a_tenant_that_another_worker_holds(tenant_a, client, saas_env):
+    """With two tenants pending, a worker always picks a tenant (the tenant row is the mutex); order within a tenant is kept."""
+    b = Tenant(client, "globex", "enterprise")
+    tenant_a.send([event("acme", "agent-1", route="/a/{id}", objects=("o",), principal="p")])
+    b.send([event("globex", "agent-1", route="/b/{id}", objects=("o",), principal="p")])
+    assert analysis.run_once() == 1 and analysis.run_once() == 1 and analysis.run_once() == 0

@@ -31,6 +31,7 @@ Sobre el motor existente, `control-plane/app/saas` añade la API `/v1` multi-ten
 
 - Arquitectura y límites: [docs/SAAS_ARCHITECTURE.md](docs/SAAS_ARCHITECTURE.md) · API: [docs/SAAS_API.md](docs/SAAS_API.md) · Modelo de seguridad: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) · CI/CD: [docs/ci/](docs/ci)
 - Sistema completo sin Docker (agente Go real + control plane): `python scripts/saas_demo.py --check` · con dashboard: `python scripts/saas_demo.py` y `cd dashboard && npm ci && npm run dev`
+- Identidad empresarial y verificación: SAML 2.0, SCIM 2.0, matriz de autorización autogenerada, fuzzing con modelo y prueba multi-réplica (`deploy/loadtest`, `scripts/load_multi.py`); detalle y límites en [docs/SAAS_ARCHITECTURE.md](docs/SAAS_ARCHITECTURE.md)
 - Escala y operación: análisis asíncrono (`ANALYSIS_MODE=async`), spool en disco del agente (`AGENT_SPOOL_DIR`), SSO OIDC (`/integrations/oidc`), fuzzing; detalle y cifras medidas en [docs/SAAS_ARCHITECTURE.md](docs/SAAS_ARCHITECTURE.md)
 - Compose: `SAAS_SECRET_KEY` (≥ 32 caracteres) habilita webhooks y firma de políticas; `docker compose --profile ui up -d dashboard`.
 

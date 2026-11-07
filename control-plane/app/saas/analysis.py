@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import OperationalError
 
 from .. import db, metrics
 from . import bola, classify, drift, inventory, models
@@ -81,10 +82,22 @@ def run_once(limit: int = 500) -> int:
         # Claim and apply in ONE transaction: the row locks are held until the effects are committed, so concurrent
         # workers (SKIP LOCKED on PostgreSQL) never process the same event, and a crash leaves the rows untouched.
         with db.get_engine().begin() as c:
-            rows = c.execute(select(models.pending).order_by(models.pending.c.id).limit(limit).with_for_update(skip_locked=True)).fetchall()
+            # Pick a tenant nobody else is working on. The tenant row is the mutex: analysis of ONE tenant must be sequential
+            # (arrival order is part of the semantics, and concurrent workers on the same tenant deadlock on the shared
+            # inventory/graph rows - found by scripts/load_multi.py with three replicas). Tenants are independent, so workers
+            # (and replicas) still run in parallel across tenants.
+            waiting = [r.tenant_id for r in c.execute(select(models.pending.c.tenant_id).order_by(models.pending.c.id).limit(2000))]
+            rows: Any = []
+            for cand in list(dict.fromkeys(waiting))[:50]:
+                if c.execute(select(models.tenants.c.id).where(models.tenants.c.id == cand).with_for_update(skip_locked=True)).first() is None                         and c.execute(select(models.tenants.c.id).where(models.tenants.c.id == cand)).first() is not None:
+                    continue                 # locked by another worker
+                rows = c.execute(select(models.pending).where(models.pending.c.tenant_id == cand).order_by(models.pending.c.id)
+                                 .limit(limit).with_for_update(skip_locked=True)).fetchall()
+                if rows:
+                    break
             if not rows:
                 return 0
-            tid = rows[0].tenant_id          # one tenant per round: tenants are independent and the batch stays coherent
+            tid = rows[0].tenant_id
             claimed = [r for r in rows if r.tenant_id == tid]
             ids = [r.id for r in claimed]
             t = c.execute(select(models.tenants).where(models.tenants.c.id == tid)).first()
@@ -107,6 +120,12 @@ def run_once(limit: int = 500) -> int:
                 incidents += inc
                 findings += fnd
             c.execute(delete(models.pending).where(models.pending.c.id.in_(ids)))
+    except OperationalError:
+        # deadlock / serialization failure / lost connection: the transaction rolled back, nothing was applied. This is not a
+        # "poison" event: retry later without spending one of its attempts (otherwise contention would silently drop data).
+        log.warning("analysis transaction rolled back for tenant %s (%d events); will retry", tid, len(ids), exc_info=True)
+        metrics.inc("shadowapi_v1_analysis_retries_total", 1)
+        return 0
     except Exception:
         log.exception("analysis failed for tenant %s (%d events)", tid, len(ids))
         if ids:

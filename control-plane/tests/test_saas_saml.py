@@ -6,12 +6,11 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from lxml import etree
-
 import saml_util as su
-from saml_util import ACS, IDP, NS_A, NS_D, NS_P, RETURN_URL, SP, SSO_URL
 from app import db
-from app.saas import directory, models, saml
+from app.saas import models, saml
+from lxml import etree
+from saml_util import ACS, IDP, NS_A, NS_D, NS_P, RETURN_URL, SP, SSO_URL
 
 
 @pytest.fixture(scope="module")

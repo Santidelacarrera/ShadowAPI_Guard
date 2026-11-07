@@ -6,16 +6,16 @@ invariants below must hold; Hypothesis shrinks any violation to a minimal sequen
 fuzzers: it exercises idempotency, quota accounting, tenant isolation, the human-only BOLA confirmation rule and credential
 rotation together.
 """
-import json
 import os
 import tempfile
 import uuid
 from collections import Counter
 
-from hypothesis import HealthCheck, event as note, settings, strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
-
-from saas_util import PLATFORM, SECRET_KEY, Tenant, event, ref
+from hypothesis import HealthCheck, settings
+from hypothesis import event as note
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+from saas_util import SECRET_KEY, Tenant, event
 
 TENANTS = ("alpha", "beta")
 ROUTES = ("/users/{id}", "/orders/{id}", "/orders/{id}/items", "/admin/export", "/health")
@@ -32,10 +32,9 @@ def spec(paths):
 class SaaS(RuleBasedStateMachine):
     def __init__(self):
         super().__init__()
-        from fastapi.testclient import TestClient
-
         from app import clickhouse, db
         from conftest import FakeClickHouse
+        from fastapi.testclient import TestClient
         self._old = {k: os.environ.get(k) for k in (*ENV, "DATABASE_URL")}
         os.environ.update(ENV)
         self._dir = tempfile.TemporaryDirectory()

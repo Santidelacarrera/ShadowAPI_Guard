@@ -95,7 +95,7 @@ def sso_methods(tenant: Annotated[str, Query(pattern=TENANT)]) -> dict:
     """What the login page can offer for a tenant (no secrets)."""
     t = get_tenant(tenant)
     ok = bool(t and t["status"] == "active" and plans.has_feature(t["plan"], "sso"))
-    s = jloads(t.get("settings"), {}) if ok else {}
+    s = jloads(t.get("settings"), {}) if t and ok else {}
     o, sm = oidc.public_config(s.get("oidc")), saml.public_summary(s.get("saml"))
     if not o and not sm:
         raise HTTPException(404, "single sign-on is not configured")
@@ -214,6 +214,7 @@ def scim_auth(tenant_id: str = Path(pattern=TENANT), authorization: str = Header
               and directory.scim_token_ok(t, tok.strip()))
     if not ok:
         raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    assert t is not None  # noqa: S101 (narrowing for the type checker; `ok` already implies it)
     return t
 
 
@@ -305,7 +306,7 @@ async def create_user(request: Request, tenant_id: str = Path(pattern=TENANT), t
     ext = data.get("externalId")
     if ext is not None and (not isinstance(ext, str) or len(ext) > 256):
         return _scim_err(400, "externalId must be a string of at most 256 characters", "invalidValue")
-    disp = data.get("displayName") if isinstance(data.get("displayName"), str) else ""
+    disp = str(data.get("displayName")) if isinstance(data.get("displayName"), str) else ""
     try:
         with db.get_engine().begin() as c:
             if directory.count_users(c, tenant_id) >= directory.MAX_USERS_PER_TENANT:
@@ -358,7 +359,8 @@ def _apply(tenant_id: str, uid: str, changes: dict[str, Any]) -> JSONResponse:
         audit(tenant_id, "scim", "scim.user.deactivate", u["user_name"], {"sessions_revoked": revoked})
     elif changes:
         audit(tenant_id, "scim", "scim.user.update", u["user_name"], {"fields": sorted(k for k in changes if k != "subject")})
-    assert fresh is not None
+    if fresh is None:
+        return _scim_err(404, "user not found")
     return _json(_resource(tenant_id, fresh))
 
 
@@ -369,8 +371,9 @@ async def replace_user(user_id: Annotated[str, Path(max_length=64)], request: Re
         ch: dict[str, Any] = {"user_name": _clean_name(data.get("userName")), "active": _boolish(data["active"]) if "active" in data else True}
     except ValueError as e:
         return _scim_err(400, str(e), "invalidValue")
-    ch["external_id"] = data.get("externalId") if isinstance(data.get("externalId"), str) and len(data["externalId"]) <= 256 else None
-    ch["display_name"] = data.get("displayName")[:256] if isinstance(data.get("displayName"), str) else ""
+    ext, disp = data.get("externalId"), data.get("displayName")
+    ch["external_id"] = ext if isinstance(ext, str) and len(ext) <= 256 else None
+    ch["display_name"] = disp[:256] if isinstance(disp, str) else ""
     return _apply(tenant_id, user_id, ch)
 
 

@@ -24,7 +24,7 @@ from urllib.parse import quote, urlparse
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from lxml import etree
+from lxml import etree  # type: ignore[import-untyped]
 from signxml import DigestAlgorithm, SignatureConfiguration, SignatureMethod, XMLVerifier
 from signxml.exceptions import SignXMLException
 

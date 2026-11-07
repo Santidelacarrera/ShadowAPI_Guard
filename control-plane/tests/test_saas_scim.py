@@ -1,16 +1,13 @@
 """SCIM 2.0 provisioning and its effect on SSO: deprovisioning is immediate, JIT is off once SCIM is on."""
 import time
-from datetime import datetime, timezone
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-
-import saml_util as su
 from app.saas import oidc
-from saml_util import RETURN_URL
-from test_saas_saml import Flow, bearer, cfg_body, token_of  # noqa: F401  (fixtures below reuse the SAML ones)
-from test_saas_saml import idp_rsa, sso as saml_sso  # noqa: F401
+from cryptography.hazmat.primitives.asymmetric import rsa
+from test_saas_saml import Flow, bearer, token_of
+from test_saas_saml import idp_rsa  # noqa: F401  (pytest fixture reused from the SAML tests)
+from test_saas_saml import sso as saml_sso  # noqa: F401  (pytest fixture reused from the SAML tests)
 
 ISS, AUD = "https://idp.example.com", "dashboard-client"
 JWKS_URL = ISS + "/.well-known/jwks.json"
@@ -158,7 +155,7 @@ def test_provisioning_is_audited(client, acme, scim):
 # ---- effect on SAML login ------------------------------------------------------------------------------------------------------
 
 @pytest.fixture()
-def saml_flow(client, saml_sso, idp_rsa):
+def saml_flow(client, saml_sso, idp_rsa):  # noqa: F811
     return Flow(client, idp_rsa)
 
 
