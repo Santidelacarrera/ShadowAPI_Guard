@@ -4,7 +4,7 @@ import {
 } from "@remixicon/react";
 import { api, ApiError, loadSession, saveSession, type Me, type Session } from "./api";
 import { Login } from "./pages/Login";
-import { completeSso } from "./sso";
+import { completeSso, parseSamlFragment, revokeServerSession } from "./sso";
 import { Overview } from "./pages/Overview";
 import { InventoryPage } from "./pages/Inventory";
 import { DriftPage } from "./pages/Drift";
@@ -33,6 +33,17 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash());
   const [authError, setAuthError] = useState<string>("");
+
+  useEffect(() => {
+    // Returning from a SAML login: take the session token from the URL fragment and erase it from the address bar.
+    const saml = parseSamlFragment(window.location.hash);
+    if (saml) {
+      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+      saveSession(saml);
+      setAuthError("");
+      setSession(saml);
+    }
+  }, []);
 
   useEffect(() => {
     // Returning from the identity provider: exchange the authorisation code, then drop the code from the URL.
@@ -133,6 +144,7 @@ export function App() {
           </div>
           <button
             onClick={() => {
+              revokeServerSession(session.token);      // SAML sessions live on the server: end them there too
               saveSession(null);
               setSession(null);
             }}

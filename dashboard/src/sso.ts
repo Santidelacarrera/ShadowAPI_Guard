@@ -89,6 +89,32 @@ export async function fetchPublicConfig(tenant: string): Promise<SsoPublicConfig
   return r.ok ? ((await r.json()) as SsoPublicConfig) : null;
 }
 
+// ---- SAML 2.0 -------------------------------------------------------------------------------------------------------------
+// The browser never sees an assertion: the control plane validates it at its ACS endpoint and redirects back here with a
+// short-lived, server-side, revocable session token in the URL FRAGMENT (never sent to any server, never in a Referer).
+
+const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+/** Read `#sso_token=sas_…&tenant=…` left by the ACS redirect. Anything malformed is ignored. */
+export function parseSamlFragment(hash: string): { tenant: string; token: string } | null {
+  const q = new URLSearchParams(hash.replace(/^#/, ""));
+  const token = q.get("sso_token");
+  const tenant = q.get("tenant");
+  if (!token || !tenant || !/^sas_[A-Za-z0-9_-]{20,80}$/.test(token) || !TENANT_RE.test(tenant)) return null;
+  return { tenant, token };
+}
+
+export async function startSaml(tenant: string): Promise<void> {
+  const r = await fetch(`/v1/auth/sso/methods?tenant=${encodeURIComponent(tenant)}`);
+  const m = r.ok ? ((await r.json()) as { saml?: { login_url: string } | null }) : null;
+  if (!m?.saml) throw new Error("SAML no está configurado para este tenant.");
+  window.location.assign(m.saml.login_url);
+}
+
+export function revokeServerSession(token: string): void {
+  if (token.startsWith("sas_")) void fetch("/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+}
+
 export async function discover(issuer: string): Promise<Discovery> {
   if (!httpsOrLocal(issuer)) throw new Error("El emisor debe usar https.");
   const r = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`);

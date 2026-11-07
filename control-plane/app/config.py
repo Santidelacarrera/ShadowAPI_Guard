@@ -96,6 +96,11 @@ class Settings:
         return _env("OIDC_ALLOW_INSECURE_LOOPBACK", "").lower() in ("1", "true", "yes")
 
     @property
+    def sso_session_hours(self) -> int:
+        """Lifetime of sessions issued after a SAML login (1 to 168 hours)."""
+        return int(_env("SSO_SESSION_HOURS", "8"))
+
+    @property
     def v1_agent_rate(self) -> float:
         """Batches per second allowed per agent (0 disables)."""
         return float(_env("V1_AGENT_RATE_LIMIT", "50"))

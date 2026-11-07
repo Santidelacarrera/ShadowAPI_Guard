@@ -113,6 +113,12 @@ def reset_cache() -> None:
 
 def authenticate(cfg: dict, token: str) -> tuple[str, str] | None:
     """Validate `token` against a tenant's (already validated) OIDC config. Returns (role, actor) or None."""
+    ident = identify(cfg, token)
+    return (ident["role"], ident["actor"]) if ident else None
+
+
+def identify(cfg: dict, token: str) -> dict | None:
+    """Like `authenticate` but also returns the subject and e-mail (needed to check the SCIM directory)."""
     if not cfg or not cfg.get("enabled") or not looks_like_jwt(token):
         return None
     try:
@@ -132,8 +138,9 @@ def authenticate(cfg: dict, token: str) -> tuple[str, str] | None:
     role = map_role(cfg, claims)
     if role is None:
         return None
-    who = claims.get("email") if isinstance(claims.get("email"), str) and claims.get("email_verified") is not False else claims["sub"]
-    return role, f"oidc:{str(who)[:120]}"
+    email = claims.get("email") if isinstance(claims.get("email"), str) and claims.get("email_verified") is not False else None
+    who = email or claims["sub"]
+    return {"role": role, "actor": f"oidc:{str(who)[:120]}", "sub": str(claims["sub"])[:256], "email": email}
 
 
 def map_role(cfg: dict, claims: dict) -> str | None:

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { startSso } from "../sso";
+import { startSaml, startSso } from "../sso";
 
 const TENANT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
@@ -14,6 +14,17 @@ export function Login({ onLogin, error }: { onLogin: (s: { tenant: string; token
     setSsoError("");
     try {
       await startSso(tenant.trim());
+    } catch (e) {
+      setSsoError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const saml = async () => {
+    setBusy(true);
+    setSsoError("");
+    try {
+      await startSaml(tenant.trim());
     } catch (e) {
       setSsoError((e as Error).message);
       setBusy(false);
@@ -58,7 +69,13 @@ export function Login({ onLogin, error }: { onLogin: (s: { tenant: string; token
           type="button" onClick={() => void sso()} disabled={!TENANT.test(tenant) || busy}
           className="focus-ring w-full rounded border border-ink-600 px-3 py-2 text-[13px] font-medium text-ink-100 transition-colors hover:border-ink-400 disabled:cursor-not-allowed disabled:text-ink-400"
         >
-          {busy ? "Redirigiendo…" : "Entrar con SSO"}
+          {busy ? "Redirigiendo…" : "Entrar con SSO (OIDC)"}
+        </button>
+        <button
+          type="button" onClick={() => void saml()} disabled={!TENANT.test(tenant) || busy}
+          className="focus-ring mt-2 w-full rounded border border-ink-600 px-3 py-2 text-[13px] font-medium text-ink-100 transition-colors hover:border-ink-400 disabled:cursor-not-allowed disabled:text-ink-400"
+        >
+          Entrar con SAML
         </button>
         <p className="mt-4 text-[11.5px] text-ink-400">El token solo se guarda en esta pestaña (sessionStorage) y se envía únicamente a tu control plane.</p>
       </form>

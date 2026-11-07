@@ -18,7 +18,7 @@ from .clickhouse import ClickHouseError, get_clickhouse
 from .config import settings
 from .saas import analysis as saas_analysis
 from .saas import retention as saas_retention
-from .saas import routes_admin, routes_agent, routes_tenant
+from .saas import routes_admin, routes_agent, routes_sso, routes_tenant
 
 STATIC = pathlib.Path(__file__).parent / "static"
 HTTP_METHODS_UPPER = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"}
@@ -69,7 +69,8 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="ShadowAPI Guard Control Plane", lifespan=lifespan)
 auth = [Depends(require_key)]
 
-for _router in (routes_agent.router, routes_admin.router, routes_admin.auth_router, routes_tenant.router):  # multi-tenant SaaS API (app/saas)
+for _router in (routes_agent.router, routes_admin.router, routes_admin.auth_router, routes_tenant.router,
+                routes_sso.admin_router, routes_sso.auth_router, routes_sso.scim_router):  # multi-tenant SaaS API (app/saas)
     app.include_router(_router)
 
 

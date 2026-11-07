@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAuthUrl, challengeFor, jwtPayload, nonceMatches, parseCallback, randomString } from "./sso";
+import { buildAuthUrl, challengeFor, jwtPayload, nonceMatches, parseCallback, parseSamlFragment, randomString } from "./sso";
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -57,5 +57,19 @@ describe("ID token checks done in the browser", () => {
     expect(jwtPayload("nope")).toBeNull();
     expect(jwtPayload("a.%%%.c")).toBeNull();
     expect(nonceMatches("x", "n")).toBe(false);
+  });
+});
+
+describe("SAML return fragment", () => {
+  const tok = "sas_" + "a".repeat(43);
+  it("accepts the token and tenant the ACS endpoint redirected with", () => {
+    expect(parseSamlFragment(`#sso_token=${tok}&tenant=acme&expires=2026-01-01T00%3A00%3A00Z`)).toEqual({ tenant: "acme", token: tok });
+  });
+  it("ignores anything that is not a server-issued session token", () => {
+    expect(parseSamlFragment("#sso_token=sat_" + "a".repeat(43) + "&tenant=acme")).toBeNull();
+    expect(parseSamlFragment(`#sso_token=${tok}`)).toBeNull();
+    expect(parseSamlFragment(`#sso_token=${tok}&tenant=../evil`)).toBeNull();
+    expect(parseSamlFragment("#/overview")).toBeNull();
+    expect(parseSamlFragment("")).toBeNull();
   });
 });

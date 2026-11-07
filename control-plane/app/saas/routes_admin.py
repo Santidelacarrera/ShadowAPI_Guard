@@ -204,7 +204,8 @@ class SettingsIn(BaseModel):
 def get_settings(ctx: TenantCtx = Depends(require("viewer"))) -> dict:
     t = get_tenant(ctx.tenant_id) or {}
     s = tenant_settings(t)
-    s.pop("oidc", None)       # IdP group names are not for every viewer; admins read it from /integrations/oidc
+    for k in ("oidc", "saml", "scim"):
+        s.pop(k, None)        # IdP group names and the SCIM token digest are not for every viewer; admins read them from /integrations/*
     return {**s, "plan": t.get("plan"), "slack_configured": bool(t.get("slack_webhook_url"))}
 
 
