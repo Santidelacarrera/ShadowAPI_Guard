@@ -1,0 +1,87 @@
+name: ShadowAPI Guard
+description: Find shadow (undocumented) and unauthenticated API endpoints by comparing an OpenAPI contract with captured traffic. Offline; sends no requests.
+author: ShadowAPI Guard contributors
+branding:
+  icon: shield
+  color: gray-dark
+inputs:
+  spec:
+    description: Path to the OpenAPI 3.x or Swagger 2.0 file (YAML or JSON).
+    required: true
+  traffic:
+    description: Path to the captured requests (JSON array, NDJSON or HAR). Without it only the static rules run.
+    required: false
+    default: ""
+  format:
+    description: Report format, one of console, json or sarif.
+    required: false
+    default: sarif
+  output:
+    description: File to write the report to.
+    required: false
+    default: shadowapi-guard.sarif
+  fail-on:
+    description: Lowest severity that fails the step (info, low, medium, high), or "never" to always pass.
+    required: false
+    default: low
+  disable:
+    description: Space-separated rule ids to skip, e.g. "SAG006 SAG007".
+    required: false
+    default: ""
+  python-version:
+    description: Python version used to run the CLI.
+    required: false
+    default: "3.12"
+outputs:
+  exit-code:
+    description: "CLI exit code: 0 no failing findings, 1 findings at or above fail-on, 2 usage or input error."
+    value: ${{ steps.scan.outputs.exit-code }}
+  report:
+    description: Path of the written report.
+    value: ${{ steps.scan.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      with:
+        python-version: ${{ inputs.python-version }}
+        update-environment: false
+      id: python
+    - name: Install shadowapi-guard from this action's own revision
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        "$PYTHON" -m venv "$RUNNER_TEMP/shadowapi-guard"
+        "$RUNNER_TEMP/shadowapi-guard/bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+    - name: Scan
+      id: scan
+      shell: bash
+      # Inputs reach the script through the environment only, never by template
+      # expansion inside `run`, so a crafted input cannot inject shell code.
+      env:
+        SAG_SPEC: ${{ inputs.spec }}
+        SAG_TRAFFIC: ${{ inputs.traffic }}
+        SAG_FORMAT: ${{ inputs.format }}
+        SAG_OUTPUT: ${{ inputs.output }}
+        SAG_FAIL_ON: ${{ inputs.fail-on }}
+        SAG_DISABLE: ${{ inputs.disable }}
+      run: |
+        args=(scan --spec "$SAG_SPEC" --format "$SAG_FORMAT" --output "$SAG_OUTPUT")
+        [ -n "$SAG_TRAFFIC" ] && args+=(--traffic "$SAG_TRAFFIC")
+        fail_on="$SAG_FAIL_ON"
+        [ "$fail_on" = "never" ] && fail_on=high
+        args+=(--fail-on "$fail_on")
+        for rule in $SAG_DISABLE; do args+=(--disable "$rule"); done
+        set +e
+        "$RUNNER_TEMP/shadowapi-guard/bin/shadowapi-guard" "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report=$SAG_OUTPUT" >> "$GITHUB_OUTPUT"
+        if [ "$code" -eq 2 ]; then echo "::error::shadowapi-guard could not read its input (exit 2)"; exit 2; fi
+        if [ "$code" -eq 1 ] && [ "$SAG_FAIL_ON" != "never" ]; then
+          echo "::error::shadowapi-guard found issues at or above '$SAG_FAIL_ON' (report: $SAG_OUTPUT)"
+          exit 1
+        fi
+        exit 0

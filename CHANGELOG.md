@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Action (`action.yml`): `uses: Santidelacarrera/ShadowAPI_Guard@<sha>` with `spec`, `traffic`, `format`, `output`, `fail-on` (including `never`), `disable` and `python-version` inputs, and `exit-code` / `report` outputs. CI runs it on the bundled examples.
+- Release supply chain: CycloneDX SBOM of the installed wheel, and SLSA build provenance and the SBOM signed with Sigstore as GitHub artifact attestations (`gh attestation verify`). The SBOM is attached to the GitHub release.
+- OpenSSF Scorecard and CodeQL (Python and GitHub Actions) workflows, with results in code scanning; Scorecard badge in the README.
+- Test layers: golden files for the console, JSON and SARIF output; Hypothesis property-based tests (parser robustness, path matching, credential values never in reports, report formats agree, exit codes); boundary tests found by mutation testing; a weekly `fuzz-and-mutation` workflow (5,000 examples per property, mutmut).
+- `scripts/bench_cli.py` (benchmark on synthetic inputs) and `scripts/mutation_summary.py`.
+- Architecture decision records in `docs/adr/`, and `docs/engineering.md` with the measured state of the project.
+
+### Changed
+
+- Every GitHub Action in the workflows is pinned to a full commit SHA, and the Docker base image to a digest; checkouts no longer persist credentials where not needed.
+
 ## [0.1.0] - 2026-12-09
 
 First public release of the passive CLI.

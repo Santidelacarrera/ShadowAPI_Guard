@@ -22,7 +22,16 @@ mypy                             # strict mode, configured in pyproject.toml
 pytest --cov=shadowapi_guard --cov-fail-under=90
 ```
 
-CI runs them on Python 3.10, 3.11, 3.12 and 3.13, and also builds the Docker image.
+CI runs them on Python 3.10, 3.11, 3.12 and 3.13, and also builds the Docker image and exercises the GitHub Action (`action.yml`).
+
+### Test layers
+
+The strategy is described in [ADR 0008](docs/adr/0008-layered-test-strategy.md):
+
+- **Golden files.** `tests/golden/` holds the full console, JSON and SARIF output for the bundled examples. If you change output on purpose, regenerate with `UPDATE_GOLDEN=1 pytest tests/test_golden.py` and review the diff.
+- **Property-based tests** (`tests/test_properties.py`, Hypothesis). `HYPOTHESIS_PROFILE=ci` runs 300 examples per property as CI does; `HYPOTHESIS_PROFILE=fuzz` runs 5,000 as the weekly workflow does. When Hypothesis finds a failure it prints a minimal example: turn it into a regular test.
+- **Mutation testing** (optional locally): `pip install mutmut && mutmut run && python scripts/mutation_summary.py mutants`. A surviving mutant is either a missing test or an equivalent change; prefer asserting on behaviour over wording.
+- **Benchmarks**: `python scripts/bench_cli.py` prints a Markdown table; quote it with its environment line in pull requests that claim a performance change.
 
 ## Guidelines
 
@@ -43,7 +52,9 @@ CI runs them on Python 3.10, 3.11, 3.12 and 3.13, and also builds the Docker ima
 
 1. Move the `Unreleased` entries in `CHANGELOG.md` under a new version heading and bump `__version__` in `src/shadowapi_guard/__init__.py` (the only place the version lives).
 2. Merge to the default branch, then tag and push: `git tag -a vX.Y.Z -m "shadowapi-guard vX.Y.Z" && git push origin vX.Y.Z`.
-3. `.github/workflows/release.yml` verifies the tag, builds the package and creates the GitHub release. It publishes to PyPI only when the `PYPI_PUBLISH` repository variable is `true`.
+3. `.github/workflows/release.yml` verifies the tag, builds the package, writes a CycloneDX SBOM, signs build provenance and the SBOM (GitHub artifact attestations, Sigstore) and creates the GitHub release. It publishes to PyPI only when the `PYPI_PUBLISH` repository variable is `true`.
+
+GitHub Actions are pinned by full commit SHA with the version in a comment, and Docker base images by digest ([ADR 0007](docs/adr/0007-keyless-signed-releases.md)). Dependabot keeps both current; do not replace a pin with a tag.
 
 ## Reporting bugs and security issues
 

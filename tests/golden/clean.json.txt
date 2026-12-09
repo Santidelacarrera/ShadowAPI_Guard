@@ -1,0 +1,68 @@
+exit=0
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "shadowapi-guard",
+    "version": "0.1.0"
+  },
+  "spec": {
+    "path": "examples/openapi.yaml",
+    "title": "Example Store API",
+    "version": "1.0.0",
+    "operations": 7
+  },
+  "traffic": {
+    "path": "examples/clean-traffic.json",
+    "requests": 8
+  },
+  "rules_run": [
+    "SAG001",
+    "SAG002",
+    "SAG003",
+    "SAG004",
+    "SAG005",
+    "SAG006",
+    "SAG007"
+  ],
+  "rules_skipped": [],
+  "summary": {
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "info": 2
+  },
+  "findings": [
+    {
+      "rule_id": "SAG003",
+      "rule": "unauthenticated-operation",
+      "severity": "info",
+      "method": "GET",
+      "path": "/health",
+      "message": "GET /health has no authentication: explicitly marked public (`security: []` or `{}`).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 12
+      },
+      "evidence": {
+        "operation_id": "getHealth",
+        "explicitly_public": true
+      }
+    },
+    {
+      "rule_id": "SAG003",
+      "rule": "unauthenticated-operation",
+      "severity": "info",
+      "method": "GET",
+      "path": "/products",
+      "message": "GET /products has no authentication: explicitly marked public (`security: []` or `{}`).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 18
+      },
+      "evidence": {
+        "operation_id": "listProducts",
+        "explicitly_public": true
+      }
+    }
+  ]
+}

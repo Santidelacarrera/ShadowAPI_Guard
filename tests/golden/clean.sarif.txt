@@ -1,0 +1,237 @@
+exit=0
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "ShadowAPI Guard",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/Santidelacarrera/ShadowAPI_Guard",
+          "rules": [
+            {
+              "id": "SAG001",
+              "name": "shadow-endpoint",
+              "shortDescription": {
+                "text": "Request observed to a path that the OpenAPI contract does not document."
+              },
+              "fullDescription": {
+                "text": "Undocumented endpoints escape review, testing and gateway policy; they are the classic shadow API."
+              },
+              "help": {
+                "text": "Request observed to a path that the OpenAPI contract does not document. Undocumented endpoints escape review, testing and gateway policy; they are the classic shadow API."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "SAG002",
+              "name": "undocumented-method",
+              "shortDescription": {
+                "text": "Documented path called with an HTTP method the contract does not list."
+              },
+              "fullDescription": {
+                "text": "A forgotten handler (e.g. DELETE next to a documented GET) often lacks the checks of the documented one."
+              },
+              "help": {
+                "text": "Documented path called with an HTTP method the contract does not list. A forgotten handler (e.g. DELETE next to a documented GET) often lacks the checks of the documented one."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "SAG003",
+              "name": "unauthenticated-operation",
+              "shortDescription": {
+                "text": "Operation has no security requirement. HIGH for write methods; INFO/LOW when marked public on purpose (`security: []`)."
+              },
+              "fullDescription": {
+                "text": "Public endpoints should be a deliberate choice; a missing `security` block is usually an omission."
+              },
+              "help": {
+                "text": "Operation has no security requirement. HIGH for write methods; INFO/LOW when marked public on purpose (`security: []`). Public endpoints should be a deliberate choice; a missing `security` block is usually an omission."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "SAG004",
+              "name": "auth-not-enforced",
+              "shortDescription": {
+                "text": "Operation requires authentication but a request without credentials got a 2xx response."
+              },
+              "fullDescription": {
+                "text": "The contract and the implementation disagree: the server accepted an anonymous call to a protected operation."
+              },
+              "help": {
+                "text": "Operation requires authentication but a request without credentials got a 2xx response. The contract and the implementation disagree: the server accepted an anonymous call to a protected operation."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "SAG005",
+              "name": "credentials-in-query",
+              "shortDescription": {
+                "text": "API key scheme or observed request puts a credential in the query string."
+              },
+              "fullDescription": {
+                "text": "Query strings are logged by proxies and servers and leak through Referer; credentials belong in headers."
+              },
+              "help": {
+                "text": "API key scheme or observed request puts a credential in the query string. Query strings are logged by proxies and servers and leak through Referer; credentials belong in headers."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "SAG006",
+              "name": "unobserved-operation",
+              "shortDescription": {
+                "text": "Documented operation never appeared in the captured traffic."
+              },
+              "fullDescription": {
+                "text": "Possible dead (zombie) endpoint still deployed; or simply not exercised in the capture. Informational only."
+              },
+              "help": {
+                "text": "Documented operation never appeared in the captured traffic. Possible dead (zombie) endpoint still deployed; or simply not exercised in the capture. Informational only."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "0.0"
+              }
+            },
+            {
+              "id": "SAG007",
+              "name": "insecure-server-url",
+              "shortDescription": {
+                "text": "Server URL uses plain http:// for a non-local host."
+              },
+              "fullDescription": {
+                "text": "Credentials and data sent to this server travel unencrypted."
+              },
+              "help": {
+                "text": "Server URL uses plain http:// for a non-local host. Credentials and data sent to this server travel unencrypted."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "api"
+                ],
+                "security-severity": "3.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SAG003",
+          "ruleIndex": 2,
+          "level": "note",
+          "message": {
+            "text": "GET /health has no authentication: explicitly marked public (`security: []` or `{}`)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/openapi.yaml"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "shadowapiGuard/v1": "ab156eb152a1261597c9be5a9e69715449804e875317378d1afecef3feafb56e"
+          },
+          "properties": {
+            "severity": "info",
+            "method": "GET",
+            "path": "/health"
+          }
+        },
+        {
+          "ruleId": "SAG003",
+          "ruleIndex": 2,
+          "level": "note",
+          "message": {
+            "text": "GET /products has no authentication: explicitly marked public (`security: []` or `{}`)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/openapi.yaml"
+                },
+                "region": {
+                  "startLine": 18
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "shadowapiGuard/v1": "64186a94668752568c988102f6069226aa6a65042ace5219c01ed1e1c50a00da"
+          },
+          "properties": {
+            "severity": "info",
+            "method": "GET",
+            "path": "/products"
+          }
+        }
+      ]
+    }
+  ]
+}
