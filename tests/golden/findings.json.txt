@@ -1,0 +1,165 @@
+exit=1
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "shadowapi-guard",
+    "version": "0.1.0"
+  },
+  "spec": {
+    "path": "examples/openapi.yaml",
+    "title": "Example Store API",
+    "version": "1.0.0",
+    "operations": 7
+  },
+  "traffic": {
+    "path": "examples/traffic.json",
+    "requests": 13
+  },
+  "rules_run": [
+    "SAG001",
+    "SAG002",
+    "SAG003",
+    "SAG004",
+    "SAG005",
+    "SAG006",
+    "SAG007"
+  ],
+  "rules_skipped": [],
+  "summary": {
+    "high": 3,
+    "medium": 2,
+    "low": 0,
+    "info": 2
+  },
+  "findings": [
+    {
+      "rule_id": "SAG001",
+      "rule": "shadow-endpoint",
+      "severity": "high",
+      "method": "GET",
+      "path": "/internal/debug/config",
+      "message": "GET /internal/debug/config is not documented in the OpenAPI contract (1 request(s) observed).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 10
+      },
+      "evidence": {
+        "requests": 1,
+        "examples": [
+          "/v1/internal/debug/config"
+        ],
+        "statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "rule_id": "SAG001",
+      "rule": "shadow-endpoint",
+      "severity": "high",
+      "method": "GET",
+      "path": "/users/{id}/export",
+      "message": "GET /users/{id}/export is not documented in the OpenAPI contract (2 request(s) observed).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 10
+      },
+      "evidence": {
+        "requests": 2,
+        "examples": [
+          "/v1/users/{id}/export"
+        ],
+        "statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "rule_id": "SAG004",
+      "rule": "auth-not-enforced",
+      "severity": "high",
+      "method": "GET",
+      "path": "/orders/{orderId}",
+      "message": "GET /orders/{orderId} requires authentication but answered 200 to 1 request(s) without credentials.",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 45
+      },
+      "evidence": {
+        "requests": 1,
+        "examples": [
+          "/v1/orders/A-1001"
+        ]
+      }
+    },
+    {
+      "rule_id": "SAG002",
+      "rule": "undocumented-method",
+      "severity": "medium",
+      "method": "DELETE",
+      "path": "/users/{userId}",
+      "message": "DELETE /users/{userId} was called but only GET is documented (1 request(s)).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 33
+      },
+      "evidence": {
+        "requests": 1,
+        "documented_methods": [
+          "GET"
+        ],
+        "statuses": [
+          204
+        ]
+      }
+    },
+    {
+      "rule_id": "SAG005",
+      "rule": "credentials-in-query",
+      "severity": "medium",
+      "method": "GET",
+      "path": "/products",
+      "message": "GET /products was called with the credential-like query parameter 'api_key' (1 request(s)).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 10
+      },
+      "evidence": {
+        "parameter": "api_key",
+        "requests": 1
+      }
+    },
+    {
+      "rule_id": "SAG003",
+      "rule": "unauthenticated-operation",
+      "severity": "info",
+      "method": "GET",
+      "path": "/health",
+      "message": "GET /health has no authentication: explicitly marked public (`security: []` or `{}`).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 12
+      },
+      "evidence": {
+        "operation_id": "getHealth",
+        "explicitly_public": true
+      }
+    },
+    {
+      "rule_id": "SAG003",
+      "rule": "unauthenticated-operation",
+      "severity": "info",
+      "method": "GET",
+      "path": "/products",
+      "message": "GET /products has no authentication: explicitly marked public (`security: []` or `{}`).",
+      "location": {
+        "file": "examples/openapi.yaml",
+        "line": 18
+      },
+      "evidence": {
+        "operation_id": "listProducts",
+        "explicitly_public": true
+      }
+    }
+  ]
+}

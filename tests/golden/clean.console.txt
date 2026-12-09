@@ -1,0 +1,11 @@
+exit=0
+ShadowAPI Guard - Example Store API 1.0.0
+Spec:    examples/openapi.yaml (7 operations)
+Traffic: examples/clean-traffic.json (8 requests)
+
+[INFO  ] SAG003 unauthenticated-operation
+         GET /health has no authentication: explicitly marked public (`security: []` or `{}`).
+[INFO  ] SAG003 unauthenticated-operation
+         GET /products has no authentication: explicitly marked public (`security: []` or `{}`).
+
+Summary: 0 high, 0 medium, 0 low, 2 info

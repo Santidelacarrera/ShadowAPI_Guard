@@ -23,7 +23,7 @@ classifiers = [
 dependencies = ["PyYAML>=6.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "mypy>=1.10", "ruff>=0.6", "types-PyYAML>=6.0"]
+dev = ["pytest>=8", "pytest-cov>=5", "hypothesis>=6.100", "mypy>=1.10", "ruff>=0.6", "types-PyYAML>=6.0"]
 
 [project.scripts]
 shadowapi-guard = "shadowapi_guard.cli:main"
@@ -62,3 +62,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "PLE", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
+
+[tool.mutmut]
+# Mutation testing (run: `mutmut run`, then `mutmut results`). The property-based tests
+# are excluded to keep one run in minutes; the example-based suite must kill the mutants.
+paths_to_mutate = ["src/shadowapi_guard/"]
+pytest_add_cli_args_test_selection = ["tests/", "--ignore=tests/test_properties.py"]
+also_copy = ["examples/"]

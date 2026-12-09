@@ -153,3 +153,30 @@ def test_broken_pipe_keeps_exit_code() -> None:
     proc.stdout.close()  # reader goes away before the report is written
     _, err = proc.communicate()
     assert proc.returncode == 1 and b"Traceback" not in err
+
+
+def test_api_key_names_declared_in_the_spec_count_as_credentials(
+    spec_file: Path, write_traffic: Writer, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # conftest's spec declares `partnerKey: {type: apiKey, in: header, name: X-Partner-Key}`.
+    t = write_traffic([{"method": "GET", "path": "/v1/items", "status": 200, "headers": {"X-Partner-Key": "k"}}])
+    assert main(["scan", "--spec", str(spec_file), "--traffic", str(t), "--format", "json", "--disable", "SAG006"]) == 0
+    assert json.loads(capsys.readouterr().out)["findings"][0]["rule_id"] == "SAG003"  # only the public /status info
+
+
+def test_api_key_query_names_declared_in_the_spec_count_as_credentials(tmp_path: Path, write_traffic: Writer) -> None:
+    spec = tmp_path / "s.yaml"
+    spec.write_text(
+        "openapi: 3.0.0\ninfo: {title: t, version: '1'}\nsecurity: [{k: []}]\npaths: {/a: {get: {}}}\n"
+        "components: {securitySchemes: {k: {type: apiKey, in: query, name: key}, h: {type: apiKey, in: header, name: X-Key}}}\n"
+    )
+    t = write_traffic([{"method": "GET", "path": "/a?key=1", "status": 200}])
+    out = tmp_path / "r.json"
+    main(["scan", "--spec", str(spec), "--traffic", str(t), "--format", "json", "-o", str(out)])
+    assert "SAG004" not in {f["rule_id"] for f in json.loads(out.read_text())["findings"]}
+
+
+def test_unwritable_output_exits_2(spec_file: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = tmp_path / "missing-dir" / "report.json"
+    assert main(["scan", "--spec", str(spec_file), "-o", str(target)]) == 2
+    assert f"cannot write report to {target}: No such file or directory" in capsys.readouterr().err

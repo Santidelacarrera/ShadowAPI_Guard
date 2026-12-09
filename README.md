@@ -1,6 +1,7 @@
 # ShadowAPI Guard
 
 [![ci](https://github.com/Santidelacarrera/ShadowAPI_Guard/actions/workflows/ci.yml/badge.svg)](https://github.com/Santidelacarrera/ShadowAPI_Guard/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Santidelacarrera/ShadowAPI_Guard/badge)](https://scorecard.dev/viewer/?uri=github.com/Santidelacarrera/ShadowAPI_Guard)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 **Find the API endpoints your OpenAPI contract does not know about, and the ones that answer without authentication.**
@@ -126,6 +127,8 @@ Severity scale: **high** means likely exploitable now, **medium** a likely weakn
 
 ## GitHub Actions integration
 
+The repository is also a GitHub Action ([`action.yml`](action.yml)). It installs the CLI from the action's own revision, runs the scan and fails the step on findings at or above `fail-on`:
+
 ```yaml
 name: api-contract
 on: [pull_request]
@@ -137,17 +140,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
-      - run: pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.1.0"
-      # Replace the paths with your contract and a traffic capture (for example a HAR from your e2e tests).
-      - run: shadowapi-guard scan --spec openapi.yaml --traffic traffic.har --format sarif -o shadowapi.sarif --fail-on high
-      - uses: github/codeql-action/upload-sarif@v3
+      # Pin to a full commit SHA (or, from v0.2.0 on, a release tag); v0.1.0 predates the action.
+      - uses: Santidelacarrera/ShadowAPI_Guard@<commit-sha>
+        with:
+          spec: openapi.yaml
+          traffic: traffic.har        # for example a HAR recorded by your e2e tests
+          fail-on: high
+          output: shadowapi.sarif
+      - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with: {sarif_file: shadowapi.sarif}
 ```
 
-`if: always()` uploads the report even when the scan step fails the job with exit code `1`.
+Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`), `disable` (space-separated rule ids) and `python-version`. Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
+
+Without the action, install the CLI with `pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.1.0"` and call `shadowapi-guard scan` directly; the exit codes are the same.
+
+## Verifying a release
+
+Release artifacts carry signed [SLSA build provenance](https://slsa.dev/spec/v1.0/provenance) and a CycloneDX SBOM as GitHub artifact attestations, signed keylessly with Sigstore by the release workflow (releases after v0.1.0). To check that a wheel was built from this repository by that workflow:
+
+```bash
+gh attestation verify shadowapi_guard-X.Y.Z-py3-none-any.whl --repo Santidelacarrera/ShadowAPI_Guard
+```
+
+How the project is built, tested and secured, with measured results, is in [docs/engineering.md](docs/engineering.md); design decisions are in [docs/adr/](docs/adr/README.md).
 
 ## Development
 
@@ -171,7 +188,9 @@ src/shadowapi_guard/
   parsers/            openapi.py (OpenAPI 3.x / Swagger 2.0), traffic.py (JSON, NDJSON, HAR)
   reporters/          console, json, sarif
 examples/             synthetic spec and captures used by the quickstart and tests
-tests/                pytest suite
+tests/                pytest suite: examples, golden files (tests/golden/), Hypothesis properties
+docs/adr/             architecture decision records
+action.yml            the GitHub Action
 ```
 
 The repository also contains **experimental** components that are not part of the `v0.1.0` release: an eBPF probe, a Go detector, a FastAPI control plane with multi-tenant SaaS features, an edge gateway and a dashboard. They are documented, in Spanish, in [docs/PLATFORM.md](docs/PLATFORM.md). Unlike the CLI, some of them act on live systems: the red-team scanner sends requests (only to hosts in `REDTEAM_ALLOWED_HOSTS`, read-only unless `allow_unsafe` is set) and the Go agent can run as an opt-in inline enforcement proxy.

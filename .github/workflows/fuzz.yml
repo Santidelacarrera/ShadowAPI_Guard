@@ -1,0 +1,39 @@
+# Deeper, slower quality checks for the CLI package that would make every push too slow:
+#   * property-based fuzzing of the parsers and reports with 5,000 Hypothesis examples per property;
+#   * mutation testing with mutmut, which reports how many injected bugs the example-based tests catch.
+name: fuzz-and-mutation
+on:
+  schedule:
+    - cron: "17 3 * * 0"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]'
+      - run: pytest tests/test_properties.py
+        env: {HYPOTHESIS_PROFILE: fuzz}
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]' 'mutmut==3.10.0'
+      - run: mutmut run --max-children 4 || true  # surviving mutants are a report, not a failure
+      - name: Summary
+        run: |
+          mutmut results > mutmut-results.txt || true
+          python scripts/mutation_summary.py mutants >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: {name: mutmut-results, path: mutmut-results.txt}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -48,6 +49,14 @@ class PathMatcher:
         self._cache: dict[str, str | None] = {}
         # Prefer the most specific template: `/users/me` beats `/users/{id}`.
         self._templates = sorted(templates, key=lambda t: (-t.literal_segments, t.path))
+        # A template only matches paths with the same number of segments (a parameter never
+        # spans a `/`), and a literal first segment must be equal. Index on both so a path is
+        # compared with a handful of templates instead of all of them; ranks keep the order above.
+        self._index: dict[tuple[int, str | None], list[tuple[int, _Template]]] = {}
+        for rank, t in enumerate(self._templates):
+            segs = _segments(_norm(t.path))
+            first = None if _PARAM.search(segs[0]) else segs[0]
+            self._index.setdefault((len(segs), first), []).append((rank, t))
         prefixes = {_norm(_url_path(s)) for s in spec.servers}
         self._prefixes = sorted((p for p in prefixes if p != "/"), key=len, reverse=True)
 
@@ -79,13 +88,26 @@ class PathMatcher:
         if stripped != candidates[0]:
             candidates.append(stripped)
         for cand in candidates:
-            for t in self._templates:
+            for t in self._candidates(cand):
                 if t.regex.match(cand):
                     return t.path
         return None
 
+    def _candidates(self, path: str) -> list[_Template]:
+        segs = _segments(path)
+        literal = self._index.get((len(segs), segs[0]), [])
+        wildcard = self._index.get((len(segs), None), [])
+        if not wildcard or not literal:
+            return [t for _, t in literal or wildcard]
+        return [t for _, t in heapq.merge(literal, wildcard, key=lambda rt: rt[0])]
+
     def operations(self, template: str) -> dict[str, Operation]:
         return self._by_path.get(template, {})
+
+
+def _segments(norm: str) -> list[str]:
+    """Segments of a normalised path: `/` -> [""], `/a/b` -> ["a", "b"]."""
+    return norm.split("/")[1:]
 
 
 def _url_path(url: str) -> str:
