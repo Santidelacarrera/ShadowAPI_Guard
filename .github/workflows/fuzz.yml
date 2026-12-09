@@ -17,7 +17,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with: {python-version: "3.12"}
-      - run: pip install -e '.[dev]'
+      - run: pip install --require-hashes -r requirements/ci.txt && pip install --no-deps --no-build-isolation -e .
       - run: pytest tests/test_properties.py
         env: {HYPOTHESIS_PROFILE: fuzz}
   mutation:
@@ -28,7 +28,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with: {python-version: "3.12"}
-      - run: pip install -e '.[dev]' 'mutmut==3.10.0'
+      - run: pip install --require-hashes -r requirements/tools.txt && pip install --no-deps --no-build-isolation -e .
       - run: mutmut run --max-children 4 || true  # surviving mutants are a report, not a failure
       - name: Summary
         run: |

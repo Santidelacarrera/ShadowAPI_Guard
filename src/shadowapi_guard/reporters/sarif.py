@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,16 +32,13 @@ def _uri(path: str) -> str:
 
 def _result(f: Finding) -> dict[str, Any]:
     region = {"startLine": f.line} if f.line else {"startLine": 1}
-    fingerprint = hashlib.sha256(
-        f"{f.rule_id}|{f.method}|{f.path}|{f.evidence.get('parameter', '')}|{f.evidence.get('url', '')}".encode()
-    ).hexdigest()
     return {
         "ruleId": f.rule_id,
         "ruleIndex": list(RULES).index(f.rule_id),
         "level": _LEVEL[f.severity],
         "message": {"text": f.message},
         "locations": [{"physicalLocation": {"artifactLocation": {"uri": _uri(f.file)}, "region": region}}],
-        "partialFingerprints": {"shadowapiGuard/v1": fingerprint},
+        "partialFingerprints": {"shadowapiGuard/v1": f.fingerprint},
         "properties": {"severity": f.severity.label(), "method": f.method, "path": f.path},
     }
 
@@ -66,7 +62,11 @@ def render_sarif(report: Report) -> str:
         "runs": [
             {
                 "tool": {"driver": {"name": "ShadowAPI Guard", "version": __version__, "informationUri": INFORMATION_URI, "rules": rules}},
-                "results": [_result(f) for f in report.findings],
+                "results": [_result(f) for f in report.findings]
+                + [
+                    {**_result(f), "suppressions": [{"kind": "external", "justification": "accepted in the baseline"}]}
+                    for f in report.suppressed
+                ],
             }
         ],
     }

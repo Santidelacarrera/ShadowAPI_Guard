@@ -26,6 +26,11 @@ def report_dict(report: Report) -> dict[str, Any]:
         "rules_run": report.rules_run,
         "rules_skipped": report.skipped_rules,
         "summary": report.count_by_severity(),
+        "baseline": (
+            {"path": report.baseline.source, "suppressed": len(report.suppressed), "stale": report.stale_baseline_entries}
+            if report.baseline is not None
+            else None
+        ),
         "findings": [
             {
                 "rule_id": f.rule_id,

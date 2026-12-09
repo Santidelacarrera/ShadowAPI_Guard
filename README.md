@@ -13,7 +13,7 @@
 
 ## Quickstart (under 2 minutes)
 
-Requires Python 3.10+.
+Requires Python 3.10+ (tested on 3.10 to 3.15).
 
 ```bash
 git clone https://github.com/Santidelacarrera/ShadowAPI_Guard.git
@@ -68,6 +68,7 @@ The image runs as an unprivileged user (UID 10001) and needs no network access.
 ```text
 shadowapi-guard scan --spec SPEC [--traffic TRAFFIC] [--format {console,json,sarif}]
                      [--output FILE] [--fail-on {info,low,medium,high}] [--disable RULE_ID]
+                     [--baseline FILE] [--write-baseline FILE]
 shadowapi-guard rules
 shadowapi-guard --version
 ```
@@ -80,6 +81,19 @@ shadowapi-guard --version
 | `--output`, `-o` | Write the report to a file instead of stdout. |
 | `--fail-on` | Lowest severity that makes the exit code `1`. Default `low`, so `info` findings never fail a build. |
 | `--disable` | Skip a rule by id, e.g. `--disable SAG006`. Repeatable. |
+| `--baseline` | Suppress the findings recorded in this baseline file; only new findings count. |
+| `--write-baseline` | Record the current findings as the accepted baseline and exit `0`. |
+
+### Adopting on an existing API: baselines
+
+The first scan of an existing API usually has findings. Record them once, commit the file, and let CI fail only on new ones:
+
+```bash
+shadowapi-guard scan --spec openapi.yaml --traffic traffic.har --write-baseline .shadowapi-baseline.json
+shadowapi-guard scan --spec openapi.yaml --traffic traffic.har --baseline .shadowapi-baseline.json
+```
+
+The report says how many findings were suppressed and how many baseline entries no longer match (fixed, or changed); regenerate the file to drop those. In SARIF, baselined results are marked as suppressed. Findings are matched by their fingerprint (rule, method, path template, parameter), so more traffic to an accepted shadow endpoint does not make it new. See [ADR 0009](docs/adr/0009-baselines-for-incremental-adoption.md).
 
 `python -m shadowapi_guard` works the same as the `shadowapi-guard` command.
 
@@ -96,7 +110,7 @@ shadowapi-guard --version
 The format is detected from the content:
 
 - a JSON array of request objects, or `{"requests": [...]}`;
-- NDJSON / JSON Lines, one request object per line;
+- NDJSON / JSON Lines, one request object per line, read as a stream: no file size limit, 1 MiB per line (other formats are parsed whole and limited to 50 MB);
 - a HAR file, as exported by browser dev tools and most proxies.
 
 A request object needs `method` and `path` (or a full `url`). Optional: `status` (or `status_code`; an integer or numeric string), `headers` (an object, or a HAR-style list of `{name, value}`), and `authenticated` (a boolean that overrides header inspection).
@@ -152,7 +166,7 @@ jobs:
         with: {sarif_file: shadowapi.sarif}
 ```
 
-Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`), `disable` (space-separated rule ids) and `python-version`. Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
+Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`), `disable` (space-separated rule ids), `baseline` and `python-version`. The action installs only hash-locked dependencies (`requirements/action.txt`). Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
 
 Without the action, install the CLI with `pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.1.0"` and call `shadowapi-guard scan` directly; the exit codes are the same.
 

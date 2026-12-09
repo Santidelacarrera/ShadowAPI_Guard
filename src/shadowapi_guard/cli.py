@@ -5,6 +5,9 @@ Exit codes are part of the public contract so CI pipelines can gate on them:
 * ``0`` - analysis ran and nothing at or above ``--fail-on`` was found;
 * ``1`` - analysis ran and found at least one such finding;
 * ``2`` - usage or input error (bad flags, unreadable or malformed files).
+
+With ``--baseline``, findings listed in the baseline file are reported as suppressed
+and do not count. ``--write-baseline`` records the current findings and exits ``0``.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from shadowapi_guard import __version__
+from shadowapi_guard.baseline import load_baseline, render_baseline
 from shadowapi_guard.engine import analyze
 from shadowapi_guard.errors import InputError
 from shadowapi_guard.models import Severity
@@ -48,6 +52,8 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=[s.label() for s in Severity],
         help="lowest severity that makes the exit code 1 (default: low, so info findings do not fail)",
     )
+    scan.add_argument("--baseline", type=Path, metavar="FILE", help="ignore findings recorded in this baseline file")
+    scan.add_argument("--write-baseline", type=Path, metavar="FILE", help="record the current findings as the accepted baseline and exit 0")
     scan.add_argument("--disable", action="append", default=[], metavar="RULE_ID", help="skip a rule, e.g. --disable SAG006 (repeatable)")
 
     sub.add_parser("rules", help="list the available rules")
@@ -72,13 +78,13 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         query = [s.param_name for s in schemes if s.type == "apiKey" and s.location == "query" and s.param_name]
         traffic = load_traffic(args.traffic, credential_headers=headers, credential_query_params=query)
 
-    report = analyze(spec, traffic, str(args.traffic) if args.traffic else None, disabled=args.disable)
+    baseline = load_baseline(args.baseline) if args.baseline is not None else None
+    report = analyze(spec, traffic, str(args.traffic) if args.traffic else None, disabled=args.disable, baseline=baseline)
     rendered = REPORTERS[args.format](report)
+    if args.write_baseline is not None:
+        _write(args.write_baseline, render_baseline([*report.findings, *report.suppressed]), "baseline")
     if args.output is not None:
-        try:
-            args.output.write_text(rendered, encoding="utf-8")
-        except OSError as exc:
-            raise InputError(f"cannot write report to {args.output}: {exc.strerror or exc}") from exc
+        _write(args.output, rendered, "report")
     else:
         try:
             sys.stdout.write(rendered)
@@ -87,7 +93,16 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             # e.g. piped into `head`: the reader left, the exit code still matters.
             sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - avoid a second error at interpreter exit
 
+    if args.write_baseline is not None:
+        return EXIT_OK
     return EXIT_FINDINGS if report.failing(Severity.parse(args.fail_on)) else EXIT_OK
+
+
+def _write(path: Path, text: str, what: str) -> None:
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise InputError(f"cannot write {what} to {path}: {exc.strerror or exc}") from exc
 
 
 def main(argv: Sequence[str] | None = None) -> int:

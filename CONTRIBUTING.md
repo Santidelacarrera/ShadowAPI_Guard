@@ -11,6 +11,8 @@ python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 ```
 
+`pip install -e '.[dev]'` takes the newest tool versions. To get exactly what CI runs, use the hash-locked file instead: `pip install --require-hashes -r requirements/ci.txt && pip install --no-deps --no-build-isolation -e .`
+
 ## Before opening a pull request
 
 Run the same checks as CI (`.github/workflows/ci.yml`, job `cli`):
@@ -22,7 +24,7 @@ mypy                             # strict mode, configured in pyproject.toml
 pytest --cov=shadowapi_guard --cov-fail-under=90
 ```
 
-CI runs them on Python 3.10, 3.11, 3.12 and 3.13, and also builds the Docker image and exercises the GitHub Action (`action.yml`).
+CI runs them on Python 3.10 to 3.15, and also builds the Docker image and exercises the GitHub Action (`action.yml`).
 
 ### Test layers
 
@@ -54,7 +56,7 @@ The strategy is described in [ADR 0008](docs/adr/0008-layered-test-strategy.md):
 2. Merge to the default branch, then tag and push: `git tag -a vX.Y.Z -m "shadowapi-guard vX.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` verifies the tag, builds the package, writes a CycloneDX SBOM, signs build provenance and the SBOM (GitHub artifact attestations, Sigstore) and creates the GitHub release. It publishes to PyPI only when the `PYPI_PUBLISH` repository variable is `true`.
 
-GitHub Actions are pinned by full commit SHA with the version in a comment, and Docker base images by digest ([ADR 0007](docs/adr/0007-keyless-signed-releases.md)). Dependabot keeps both current; do not replace a pin with a tag.
+GitHub Actions are pinned by full commit SHA with the version in a comment, and Docker base images by digest ([ADR 0007](docs/adr/0007-keyless-signed-releases.md)). Dependabot keeps both current; do not replace a pin with a tag. Python tooling is hash-locked in `requirements/*.txt` ([ADR 0011](docs/adr/0011-hash-locked-ci-tooling.md)): to change a version, edit the matching `.in` file and run the `uv pip compile` commands listed at the top of `requirements/ci.in`.
 
 ## Reporting bugs and security issues
 

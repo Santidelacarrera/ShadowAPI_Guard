@@ -16,15 +16,19 @@ present and are then discarded.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 from urllib.parse import parse_qsl, urlsplit
 
 from shadowapi_guard.errors import InputError
 from shadowapi_guard.models import Observation
 
+# Limit for captures that must be parsed as one JSON document (array, HAR, wrapper).
+# NDJSON is streamed line by line instead, so only one line is held at a time and the
+# file size is not limited; each line is (ADR 0010).
 MAX_TRAFFIC_BYTES = 50 * 1024 * 1024
+MAX_NDJSON_LINE_BYTES = 1024 * 1024
 
 # Headers that carry credentials in common deployments. Scheme-specific names
 # (e.g. an apiKey scheme with `in: header, name: X-Partner-Key`) are added by
@@ -38,18 +42,73 @@ def load_traffic(
     credential_query_params: Iterable[str] = (),
 ) -> list[Observation]:
     p = Path(path)
+    headers = DEFAULT_CREDENTIAL_HEADERS | {h.lower() for h in credential_headers}
+    query = frozenset(credential_query_params)
     try:
+        if _looks_like_ndjson(p):
+            return list(_stream_ndjson(p, headers, query))
         size = p.stat().st_size
         if size > MAX_TRAFFIC_BYTES:
-            raise InputError(f"{p}: traffic file is {size} bytes, above the {MAX_TRAFFIC_BYTES} byte limit")
+            raise InputError(
+                f"{p}: traffic file is {size} bytes, above the {MAX_TRAFFIC_BYTES} byte limit for JSON documents "
+                "(NDJSON captures have no size limit)"
+            )
         text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise InputError(f"cannot read traffic file {p}: {exc}") from exc
 
-    headers = DEFAULT_CREDENTIAL_HEADERS | {h.lower() for h in credential_headers}
-    query = frozenset(credential_query_params)
     records = _records(text, p)
     return [_observation(rec, i, p, headers, query) for i, rec in enumerate(records)]
+
+
+def _looks_like_ndjson(p: Path) -> bool:
+    """True when the first non-blank line is, on its own, one request object.
+
+    That is never true of a pretty-printed document (its first line is `{` or `[`) nor of
+    a compact array, HAR or `{"requests": ...}` wrapper, which keep the whole-document path.
+    """
+    with p.open(encoding="utf-8") as fh:
+        while True:
+            line = fh.readline(MAX_NDJSON_LINE_BYTES + 1)
+            if not line:
+                return False
+            if line.strip():
+                break
+    if len(line) > MAX_NDJSON_LINE_BYTES:
+        return False
+    try:
+        first = json.loads(line)
+    except (json.JSONDecodeError, RecursionError):
+        return False
+    return isinstance(first, dict) and "method" in first
+
+
+def _stream_ndjson(p: Path, cred_headers: frozenset[str], cred_query: frozenset[str]) -> Iterator[Observation]:
+    index = 0
+    with p.open(encoding="utf-8") as fh:
+        for lineno, line in enumerate(_bounded_lines(fh, p), start=1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise InputError(f"{p}:{lineno}: invalid JSON: {exc.msg}") from exc
+            except (RecursionError, MemoryError) as exc:
+                raise InputError(f"{p}:{lineno}: line is too deeply nested or too large to parse") from exc
+            yield _observation(rec, index, p, cred_headers, cred_query)
+            index += 1
+
+
+def _bounded_lines(fh: TextIO, p: Path) -> Iterator[str]:
+    lineno = 0
+    while True:
+        line = fh.readline(MAX_NDJSON_LINE_BYTES + 1)
+        if not line:
+            return
+        lineno += 1
+        if len(line) > MAX_NDJSON_LINE_BYTES:
+            raise InputError(f"{p}:{lineno}: line is longer than {MAX_NDJSON_LINE_BYTES} characters")
+        yield line
 
 
 def _records(text: str, p: Path) -> list[Any]:

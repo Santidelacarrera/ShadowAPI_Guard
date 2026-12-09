@@ -121,7 +121,7 @@ def test_query_api_key_counts_as_credentials(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "content, message",
     [
-        ('{"method": "GET"}\nnot json', "invalid JSON"),
+        ('{"method": "GET", "path": "/a"}\nnot json', r"t\.json:2: invalid JSON"),
         ('[{"path": "/a"}]', "missing 'method'"),
         ('[{"method": "GET"}]', "missing 'path'"),
         ('[{"method": "GET", "path": "relative"}]', "must start with '/'"),

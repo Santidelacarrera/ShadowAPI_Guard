@@ -198,3 +198,34 @@ def test_security_scheme_fields_are_typed(tmp_path: Path) -> None:
     assert (schemes["b"].type, schemes["b"].scheme, schemes["b"].location) == ("http", "bearer", None)
     assert (schemes["k"].name, schemes["k"].location, schemes["k"].param_name) == ("k", "header", "X-K")
     assert (schemes["bad"].type, schemes["bad"].location, schemes["bad"].param_name, schemes["bad"].scheme) == ("", None, None, None)
+
+
+def test_ndjson_is_streamed_without_the_document_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = tmp_path / "t.ndjson"
+    p.write_text("\n".join(json.dumps({"method": "GET", "path": f"/a/{i}"}) for i in range(100)) + "\n")
+    monkeypatch.setattr(traffic_module, "MAX_TRAFFIC_BYTES", 10)
+    obs = load_traffic(p)
+    assert [o.index for o in obs] == list(range(100)) and obs[-1].path == "/a/99"
+
+
+def test_ndjson_lines_have_a_length_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = tmp_path / "t.ndjson"
+    p.write_text(json.dumps({"method": "GET", "path": "/a"}) + "\n" + json.dumps({"method": "GET", "path": "/" + "b" * 200}) + "\n")
+    monkeypatch.setattr(traffic_module, "MAX_NDJSON_LINE_BYTES", 100)
+    with pytest.raises(InputError, match=r"t\.ndjson:2: line is longer than 100 characters"):
+        load_traffic(p)
+
+
+def test_documents_keep_the_size_limit_even_when_they_start_like_ndjson(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pretty-printed object: the first line is `{`, so it is parsed as one document.
+    p = tmp_path / "t.json"
+    p.write_text(json.dumps({"requests": [{"method": "GET", "path": "/a"}]}, indent=2))
+    monkeypatch.setattr(traffic_module, "MAX_TRAFFIC_BYTES", 10)
+    with pytest.raises(InputError, match="limit for JSON documents"):
+        load_traffic(p)
+
+
+def test_leading_blank_lines_before_ndjson(tmp_path: Path) -> None:
+    p = tmp_path / "t.ndjson"
+    p.write_text('\n\n{"method": "GET", "path": "/a"}\n\n{"method": "POST", "path": "/b"}\n')
+    assert [(o.method, o.index) for o in load_traffic(p)] == [("GET", 0), ("POST", 1)]

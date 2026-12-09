@@ -6,6 +6,12 @@ updates:
     directory: /
     schedule: {interval: weekly}
     open-pull-requests-limit: 5
+  - package-ecosystem: pip
+    # Hash-locked CI tooling (requirements/*.txt, compiled from *.in).
+    directory: /requirements
+    schedule: {interval: weekly}
+    groups:
+      ci-tooling: {patterns: ["*"]}
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}

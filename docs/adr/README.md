@@ -14,6 +14,6 @@ change its status; a new record supersedes it instead.
 | [0005](0005-no-credential-values-in-reports.md) | Credential values never reach a report | Accepted |
 | [0006](0006-sarif-with-stable-fingerprints.md) | SARIF 2.1.0 with stable fingerprints | Accepted |
 | [0007](0007-keyless-signed-releases.md) | Keyless signed releases and pinned build inputs | Accepted |
-| [0008](0008-layered-test-strategy.md) | Layered test strategy measured by mutation testing | Accepted |
+x
 
 Records 0002 to 0006 describe decisions taken while building v0.1.0 and were written down afterwards.

@@ -265,3 +265,20 @@ def test_indexed_matching_agrees_with_a_linear_scan(templates: list[list[str]], 
         norm = concrete.rstrip("/") or "/"
         expected = next((t.path for t in ordered if t.regex.match(norm)), None)
         assert matcher.match(concrete) == expected
+
+
+@given(st.lists(st.dictionaries(st.sampled_from(["method", "path", "url", "status", "headers"]), json_values), min_size=1, max_size=8))
+def test_streamed_ndjson_equals_whole_document_parsing(records: list[dict[str, Any]]) -> None:
+    # NDJSON is streamed when its first line is a request object; the result (or the
+    # error) must be the same as parsing the records as one JSON array.
+    ndjson = _write("\n".join(json.dumps(r) for r in records), ".ndjson")
+    array = _SCRATCH / "array.json"
+    array.write_text(json.dumps(records), encoding="utf-8")
+
+    def outcome(p: Path) -> object:
+        try:
+            return load_traffic(p)
+        except InputError as exc:
+            return type(exc)
+
+    assert outcome(ndjson) == outcome(array)

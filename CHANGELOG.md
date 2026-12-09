@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Baselines: `scan --write-baseline FILE` records today's findings and `scan --baseline FILE` suppresses them, so CI fails only on new findings. Reports state how many findings were suppressed and how many baseline entries are stale; SARIF marks baselined results as suppressed; the JSON report has a new `baseline` key (`null` when unused). The GitHub Action has a `baseline` input.
+- NDJSON captures are streamed line by line: no file size limit (1 MiB per line), and about 4.7× lower peak memory (93 MB instead of 441 MB for 400,000 requests).
+- CI tests Python 3.14 and 3.15.
+
 - GitHub Action (`action.yml`): `uses: Santidelacarrera/ShadowAPI_Guard@<sha>` with `spec`, `traffic`, `format`, `output`, `fail-on` (including `never`), `disable` and `python-version` inputs, and `exit-code` / `report` outputs. CI runs it on the bundled examples.
 - Release supply chain: CycloneDX SBOM of the installed wheel, and SLSA build provenance and the SBOM signed with Sigstore as GitHub artifact attestations (`gh attestation verify`). The SBOM is attached to the GitHub release.
 - OpenSSF Scorecard and CodeQL (Python and GitHub Actions) workflows, with results in code scanning; Scorecard badge in the README.
@@ -17,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - Path matching indexes templates by segment count and first segment: the rules phase is 13× faster on a 2,000-operation spec with a 400,000-request capture (15.2 s to 1.2 s), with identical findings.
+- CI, the release workflow, the GitHub Action and the Docker image install Python tooling only from hash-locked files in `requirements/` (`--require-hashes`), including the build backend.
 - Every GitHub Action in the workflows is pinned to a full commit SHA, and the Docker base image to a digest; checkouts no longer persist credentials where not needed.
 
 ## [0.1.0] - 2026-12-09

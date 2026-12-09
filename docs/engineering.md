@@ -15,7 +15,7 @@ reproduced. Measurements below were taken on 2026-12-09 (Python 3.13.18, Linux x
 | Build provenance (SLSA) | `release.yml` signs SLSA v1 provenance for the wheel and sdist with `actions/attest-build-provenance` (Sigstore, keyless). GitHub documents artifact attestations as [SLSA Build Level 2](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) | Done; first exercised by the next tag |
 | SBOM | CycloneDX 1.6 JSON of the installed wheel (`cyclonedx-py environment`), attested with `actions/attest-sbom` and attached to the release | Done; first exercised by the next tag |
 | PyPI publishing | Trusted publishing (OIDC, no token), which also uploads PEP 740 attestations | Workflow ready; needs the maintainer to configure PyPI (see below) |
-| Hash-pinned Python tooling in CI | Not done: `pip install` in workflows is not `--require-hashes`. Scorecard's Pinned-Dependencies check will report it | Open |
+| Hash-locked Python tooling | CI, the release, the GitHub Action and the Docker image install from `requirements/*.txt` with `--require-hashes`, including the build backend ([ADR 0011](adr/0011-hash-locked-ci-tooling.md)); Dependabot updates the lock files | Done for the CLI; the experimental components' jobs are not locked |
 
 Verify an artifact: `gh attestation verify <file> --repo Santidelacarrera/ShadowAPI_Guard`.
 
@@ -23,52 +23,66 @@ Verify an artifact: `gh attestation verify <file> --repo Santidelacarrera/Shadow
 
 | Measure | Before this work (v0.1.0) | Now | How to reproduce |
 |---|---|---|---|
-| Tests | 66 | 134 | `pytest` |
+| Tests | 66 | 151 | `pytest` |
+| Python versions tested in CI | 3.10 to 3.13 | 3.10 to 3.15 | `ci.yml`, job `cli` |
 | Line coverage of `src/shadowapi_guard` | 94.85 % | 97 % | `pytest --cov=shadowapi_guard` |
-| Mutation score (mutmut 3.10, 1,483 mutants) | 68.4 % | 88.6 % | `mutmut run && python scripts/mutation_summary.py mutants` |
-| Property-based tests (Hypothesis) | 0 | 12 properties; CI 300 examples each; 5,000 each passed locally in 6 min 15 s | `HYPOTHESIS_PROFILE=fuzz pytest tests/test_properties.py` |
+| Mutation score (mutmut 3.10) | 68.4 % of 1,483 mutants | 86.7 % of 1,779 mutants (the code grew with baselines and streaming) | `mutmut run && python scripts/mutation_summary.py mutants` |
+| Property-based tests (Hypothesis) | 0 | 13 properties; CI 300 examples each; 5,000 each in the weekly workflow | `HYPOTHESIS_PROFILE=fuzz pytest tests/test_properties.py` |
 | Golden files | 0 | 10 (3 inputs × 3 formats, plus `rules`) | `pytest tests/test_golden.py` |
 
 Mutation score per module at the last run:
 
-| module | mutants | killed | survived | score |
-|---|---:|---:|---:|---:|
-| cli.py | 225 | 142 | 83 | 63.1 % |
-| engine.py | 75 | 72 | 3 | 96.0 % |
-| matching.py | 99 | 85 | 14 | 85.9 % |
-| models.py | 7 | 2 | 5 | 28.6 % |
-| parsers/openapi.py | 290 | 269 | 21 | 92.8 % |
-| parsers/traffic.py | 224 | 214 | 10 | 95.5 % |
-| reporters/console.py | 37 | 34 | 3 | 91.9 % |
-| reporters/json_report.py | 67 | 65 | 2 | 97.0 % |
-| reporters/sarif.py | 149 | 137 | 12 | 91.9 % |
-| rules.py | 310 | 294 | 16 | 94.8 % |
+| module | mutants | killed | survived | not covered | score |
+|---|---:|---:|---:|---:|---:|
+| baseline.py | 96 | 90 | 6 | 0 | 93.8 % |
+| cli.py | 279 | 175 | 104 | 0 | 62.7 % |
+| engine.py | 90 | 85 | 5 | 0 | 94.4 % |
+| matching.py | 144 | 122 | 22 | 0 | 84.7 % |
+| models.py | 7 | 2 | 5 | 0 | 28.6 % |
+| parsers/openapi.py | 290 | 269 | 21 | 0 | 92.8 % |
+| parsers/traffic.py | 301 | 257 | 32 | 12 | 85.4 % |
+| reporters/console.py | 39 | 38 | 1 | 0 | 97.4 % |
+| reporters/json_report.py | 78 | 74 | 4 | 0 | 94.9 % |
+| reporters/sarif.py | 145 | 136 | 9 | 0 | 93.8 % |
+| rules.py | 310 | 294 | 16 | 0 | 94.8 % |
 
-69 of the 83 survivors in `cli.py` change `--help` text and argparse metadata only. The bugs mutation testing exposed as untested, now covered, included: apiKey header and query names from the spec not reaching the traffic parser, `405`/`501` responses, an empty `?token=` value, empty credential header values, the `{"requests": [...]}` capture format, nested server base paths, Swagger 2.0 server URLs and `--fail-on` at exactly the threshold.
+Most survivors in `cli.py` change `--help` text and argparse metadata only. mutmut runs the example-based suite; the property-based tests, which also kill most of the remaining `matching.py` survivors, are excluded to keep a run under five minutes. The bugs mutation testing exposed as untested, now covered, included: apiKey header and query names from the spec not reaching the traffic parser, `405`/`501` responses, an empty `?token=` value, empty credential header values, the `{"requests": [...]}` capture format, nested server base paths, Swagger 2.0 server URLs and `--fail-on` at exactly the threshold.
 
 Fuzzing is done with Hypothesis rather than a coverage-guided fuzzer: the parsers are pure Python, and the properties assert that any bytes, any JSON value and any OpenAPI-shaped document either parse or raise `InputError`, and that the CLI always exits with 0, 1 or 2.
 
 ## Performance
 
-`python scripts/bench_cli.py` generates a synthetic spec and an NDJSON capture (90 % documented calls with random ids, 7 % shadow, 3 % credentials in the query string, fixed seed) and times each phase in-process. Median of 5 runs (3 for the last row):
+`python scripts/bench_cli.py` generates a synthetic spec and an NDJSON capture (90 % documented calls with random ids, 7 % shadow, 3 % credentials in the query string, fixed seed) and times each phase in-process. Median of 3 runs (1 for the last row):
 
 | operations | requests | capture | parse spec | parse traffic | rules | SARIF | total | requests/s | peak heap |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 50 | 10,000 | 1.0 MB | 0.3 ms | 75 ms | 19 ms | 2.0 ms | 96 ms | 104,595 | 11 MB |
-| 50 | 100,000 | 9.8 MB | 0.2 ms | 864 ms | 191 ms | 1.9 ms | 1,062 ms | 94,129 | 109 MB |
-| 500 | 10,000 | 1.0 MB | 1.1 ms | 70 ms | 25 ms | 17.5 ms | 118 ms | 84,577 | 11 MB |
-| 500 | 100,000 | 9.9 MB | 1.2 ms | 815 ms | 232 ms | 32.0 ms | 1,118 ms | 89,441 | 110 MB |
-| 2,000 | 400,000 | 39.9 MB | 2.1 ms | 4,514 ms | 1,154 ms | 66.8 ms | 5,792 ms | 69,066 | 441 MB |
+| 50 | 10,000 | 1.0 MB | 0.2 ms | 66 ms | 17 ms | 1.8 ms | 84 ms | 118,567 | 2 MB |
+| 50 | 100,000 | 9.8 MB | 0.2 ms | 657 ms | 149 ms | 1.9 ms | 810 ms | 123,530 | 21 MB |
+| 500 | 10,000 | 1.0 MB | 1.0 ms | 69 ms | 21 ms | 17.5 ms | 107 ms | 93,293 | 3 MB |
+| 500 | 100,000 | 9.9 MB | 1.0 ms | 730 ms | 179 ms | 24.7 ms | 934 ms | 107,016 | 24 MB |
+| 2,000 | 400,000 | 39.9 MB | 2.0 ms | 2,885 ms | 819 ms | 69.2 ms | 3,810 ms | 104,989 | 93 MB |
+| 500 | 1,000,000 | 99.0 MB | 1.2 ms | 7,441 ms | 1,885 ms | 24.2 ms | 9,351 ms | 106,940 | 236 MB |
 
-The first benchmark run found that path matching tried every template for every distinct path, so the rules phase grew with operations × distinct paths (500 operations, 100,000 requests: 1,783 ms; 2,000 operations, 400,000 requests: 15,231 ms). Templates are now indexed by segment count and first segment (1,154 ms for the largest case, 13× faster, same findings). A property-based test checks that the index returns exactly what a linear scan returns.
+Two changes produced these numbers, each found by the benchmark:
 
-Known limits: the capture is read and parsed whole, so peak memory is about 11 × the capture size, and the 50 MB capture limit applies. A streaming NDJSON reader would remove both.
+1. **Template index.** Path matching tried every template for every distinct path, so the rules phase grew with operations × distinct paths (2,000 operations, 400,000 requests: 15,231 ms). Templates are now indexed by segment count and first segment: 1,154 ms on the same input with the same findings. A property-based test checks the index against a linear scan.
+2. **Streaming NDJSON** ([ADR 0010](adr/0010-streaming-ndjson.md)). Captures were read and parsed whole: 441 MB peak heap for 400,000 requests, and a 50 MB limit. NDJSON is now read line by line into slotted `Observation` objects: 93 MB for the same capture, and the 99 MB / 1,000,000-request capture in the last row, which v0.1.0 rejected, now runs. JSON arrays and HAR files are still parsed whole and keep the 50 MB limit.
+
+## Architecture
+
+| Concern | Design | Record |
+|---|---|---|
+| Scope | Passive and offline: two input files, no network | [ADR 0002](adr/0002-passive-offline-analysis.md) |
+| Pipeline | `parsers` reduce files to `ApiSpec` and `Observation`; `engine` runs the rule checks in `rules.py` over a shared `PathMatcher`; `reporters` render a `Report`. Each stage depends only on `models.py` and the stage before it | - |
+| Finding identity | One fingerprint (`Finding.fingerprint`) used by SARIF and by baselines | [ADR 0006](adr/0006-sarif-with-stable-fingerprints.md) |
+| Adoption on existing APIs | Baselines suppress accepted findings; only new ones fail | [ADR 0009](adr/0009-baselines-for-incremental-adoption.md) |
+| Privacy | Credential values are dropped during parsing | [ADR 0005](adr/0005-no-credential-values-in-reports.md) |
 
 ## Documentation and community
 
 | Item | State |
 |---|---|
-| Architecture decision records | 8 in [docs/adr/](adr/README.md) |
+| Architecture decision records | 11 in [docs/adr/](adr/README.md) |
 | Security policy, private vulnerability reporting, code of conduct, contribution guide, issue and PR templates | Done at v0.1.0 |
 | GitHub Action | [`action.yml`](../action.yml), exercised by the `cli-action` CI job |
 | Documentation website | Not done: the README and `docs/` are the documentation; a site needs GitHub Pages enabled |
