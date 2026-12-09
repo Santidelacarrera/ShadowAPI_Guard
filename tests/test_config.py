@@ -22,7 +22,7 @@ Writer = Callable[[list[dict[str, Any]]], Path]
 def _json_report(argv: list[str], tmp_path: Path) -> tuple[int, dict[str, Any]]:
     out = tmp_path / "report.json"
     code = main([*argv, "--format", "json", "-o", str(out)])
-    return code, json.loads(out.read_text())
+    return code, json.loads(out.read_text(encoding="utf-8"))
 
 
 def test_full_config_is_parsed(tmp_path: Path) -> None:
@@ -175,7 +175,7 @@ def test_markdown_truncates_long_tables(spec_file: Path, write_traffic: Writer, 
     t = write_traffic([{"method": "GET", "path": f"/v1/x{i}", "status": 200, "headers": AUTH} for i in range(105)])
     out = tmp_path / "r.md"
     main(["scan", "--spec", str(spec_file), "--traffic", str(t), "--format", "markdown", "-o", str(out)])
-    text = out.read_text()
+    text = out.read_text(encoding="utf-8")
     assert text.count("| high | SAG001") == 100
     assert "11 more finding(s) not shown" in text  # 5 shadow + 6 info
 
@@ -187,7 +187,7 @@ def test_markdown_notes_baseline_ignored_and_skipped(spec_file: Path, write_traf
     out = tmp_path / "r.md"
     argv = ["scan", "--spec", str(spec_file), "--baseline", str(base), "--ignore-path", "/status", "--format", "markdown", "-o", str(out)]
     assert main(argv) == 0
-    text = out.read_text()
+    text = out.read_text(encoding="utf-8")
     assert ", no traffic (static checks only)." in text and "No findings." in text
     assert "- 0 finding(s) suppressed by the baseline, " in text and "baseline entry(ies) no longer found." in text
     assert "- 1 finding(s) ignored by path pattern." in text

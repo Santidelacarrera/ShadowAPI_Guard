@@ -26,9 +26,9 @@ def test_write_then_apply_baseline(spec_file: Path, write_traffic: Writer, tmp_p
     old = write_traffic([{"method": "GET", "path": "/v1/admin", "status": 200, "headers": AUTH}])
     base = tmp_path / "baseline.json"
     assert _scan(spec_file, old, "--write-baseline", str(base)) == 0  # adopting never fails the build
-    doc = json.loads(base.read_text())
+    doc = json.loads(base.read_text(encoding="utf-8"))
     assert doc["baseline_version"] == 1 and doc["tool"]["name"] == "shadowapi-guard" and doc["tool"]["version"]
-    assert base.read_text().startswith('{\n  "baseline_version": 1,\n')  # indented, reviewable in diffs
+    assert base.read_text(encoding="utf-8").startswith('{\n  "baseline_version": 1,\n')  # indented, reviewable in diffs
     assert {(e["rule_id"], e["method"], e["path"]) for e in doc["findings"]} >= {("SAG001", "GET", "/admin")}
     capsys.readouterr()
 
@@ -46,7 +46,7 @@ def test_write_then_apply_baseline(spec_file: Path, write_traffic: Writer, tmp_p
     )
     report = tmp_path / "r.json"
     assert _scan(spec_file, new, "--baseline", str(base), "--format", "json", "-o", str(report)) == 1
-    r = json.loads(report.read_text())
+    r = json.loads(report.read_text(encoding="utf-8"))
     assert [(f["rule_id"], f["path"]) for f in r["findings"] if f["rule_id"] == "SAG001"] == [("SAG001", "/debug")]
     assert r["baseline"]["suppressed"] >= 1 and r["baseline"]["stale"] == 0
     assert sum(r["summary"].values()) == len(r["findings"])
@@ -58,7 +58,7 @@ def test_fixed_findings_are_counted_as_stale(spec_file: Path, write_traffic: Wri
     report = tmp_path / "r.json"
     clean = write_traffic([{"method": "GET", "path": "/v1/items", "status": 200, "headers": AUTH}])
     _scan(spec_file, clean, "--baseline", str(base), "--format", "json", "-o", str(report))
-    assert json.loads(report.read_text())["baseline"]["stale"] >= 1
+    assert json.loads(report.read_text(encoding="utf-8"))["baseline"]["stale"] >= 1
 
 
 def test_sarif_marks_baselined_results_as_suppressed(spec_file: Path, write_traffic: Writer, tmp_path: Path) -> None:
@@ -66,7 +66,7 @@ def test_sarif_marks_baselined_results_as_suppressed(spec_file: Path, write_traf
     base, out = tmp_path / "b.json", tmp_path / "r.sarif"
     _scan(spec_file, t, "--write-baseline", str(base))
     _scan(spec_file, t, "--baseline", str(base), "--format", "sarif", "-o", str(out))
-    results = json.loads(out.read_text())["runs"][0]["results"]
+    results = json.loads(out.read_text(encoding="utf-8"))["runs"][0]["results"]
     assert results and all(r["suppressions"] == [{"kind": "external", "justification": "accepted in the baseline"}] for r in results)
 
 
@@ -97,7 +97,7 @@ def test_baseline_entries_are_deduplicated_and_sorted(spec_file: Path, write_tra
     base = tmp_path / "b.json"
     t = write_traffic([{"method": "GET", "path": f"/v1/admin/{i}", "status": 200} for i in range(3)])
     _scan(spec_file, t, "--write-baseline", str(base))
-    entries = json.loads(base.read_text())["findings"]
+    entries = json.loads(base.read_text(encoding="utf-8"))["findings"]
     keys = [(e["rule_id"], e["path"], e["method"], e["fingerprint"]) for e in entries]
     assert keys == sorted(keys) and len({e["fingerprint"] for e in entries}) == len(entries)
     assert load_baseline(base).fingerprints == {e["fingerprint"] for e in entries}

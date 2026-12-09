@@ -27,6 +27,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `scripts/bench_cli.py` (benchmark on synthetic inputs) and `scripts/mutation_summary.py`.
 - Architecture decision records in `docs/adr/`, and `docs/engineering.md` with the measured state of the project.
 
+### Fixed
+
+- A spec title or path that the console cannot encode (a legacy Windows code page, an ASCII-only pipe) no longer fails the scan with exit `2`; such characters are escaped on the console, and `-o` files are always UTF-8.
+- On Windows, a reader that closes the pipe early (`| more`) no longer turns the exit code into `120`.
+
 ### Changed
 
 - Path matching indexes templates by segment count and first segment: the rules phase is 13× faster on a 2,000-operation spec with a 400,000-request capture (15.2 s to 1.2 s), with identical findings.
