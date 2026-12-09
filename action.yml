@@ -28,6 +28,10 @@ inputs:
     description: Space-separated rule ids to skip, e.g. "SAG006 SAG007".
     required: false
     default: ""
+  baseline:
+    description: Baseline file (from `shadowapi-guard scan --write-baseline`); findings it lists are suppressed.
+    required: false
+    default: ""
   python-version:
     description: Python version used to run the CLI.
     required: false
@@ -53,7 +57,10 @@ runs:
         PYTHON: ${{ steps.python.outputs.python-path }}
       run: |
         "$PYTHON" -m venv "$RUNNER_TEMP/shadowapi-guard"
-        "$RUNNER_TEMP/shadowapi-guard/bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+        pip="$RUNNER_TEMP/shadowapi-guard/bin/python -m pip --quiet --disable-pip-version-check"
+        # Dependencies and the build backend come from a hash-locked file; nothing else is downloaded.
+        $pip install --require-hashes -r "$GITHUB_ACTION_PATH/requirements/action.txt"
+        $pip install --no-deps --no-build-isolation "$GITHUB_ACTION_PATH"
     - name: Scan
       id: scan
       shell: bash
@@ -66,9 +73,11 @@ runs:
         SAG_OUTPUT: ${{ inputs.output }}
         SAG_FAIL_ON: ${{ inputs.fail-on }}
         SAG_DISABLE: ${{ inputs.disable }}
+        SAG_BASELINE: ${{ inputs.baseline }}
       run: |
         args=(scan --spec "$SAG_SPEC" --format "$SAG_FORMAT" --output "$SAG_OUTPUT")
         [ -n "$SAG_TRAFFIC" ] && args+=(--traffic "$SAG_TRAFFIC")
+        [ -n "$SAG_BASELINE" ] && args+=(--baseline "$SAG_BASELINE")
         fail_on="$SAG_FAIL_ON"
         [ "$fail_on" = "never" ] && fail_on=high
         args+=(--fail-on "$fail_on")

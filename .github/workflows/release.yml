@@ -27,16 +27,15 @@ jobs:
         run: |
           VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('src/shadowapi_guard/__init__.py').read())[1])")
           test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != package version $VERSION"; exit 1; }
-      - run: pip install -e '.[dev]' build
+      - run: pip install --require-hashes -r requirements/tools.txt && pip install --no-deps --no-build-isolation -e .
       - run: ruff check src tests && mypy && pytest
-      - run: python -m build
+      - run: python -m build --no-isolation  # build backend comes from the hash-locked tools.txt
       - name: Smoke test the built wheel
         run: |
           python -m venv /tmp/wheel && /tmp/wheel/bin/pip install dist/*.whl
           /tmp/wheel/bin/shadowapi-guard scan --spec examples/openapi.yaml --traffic examples/clean-traffic.json
       - name: CycloneDX SBOM of the installed wheel (runtime dependencies only)
         run: |
-          pip install cyclonedx-bom==9.0.2
           /tmp/wheel/bin/python -m pip uninstall --yes --quiet pip  # installer tooling is not a runtime dependency
           mkdir sbom
           cyclonedx-py environment --pyproject pyproject.toml --output-reproducible --of JSON \

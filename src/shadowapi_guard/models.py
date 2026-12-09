@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -68,7 +69,7 @@ class ApiSpec:
     opaque_paths: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Observation:
     """One request seen in traffic, reduced to what the rules need.
 
@@ -94,6 +95,17 @@ class Finding:
     file: str
     line: int | None = None
     evidence: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def fingerprint(self) -> str:
+        """Identity of the finding across runs (ADR 0006).
+
+        Built only from what makes it the same problem: rule, method, path template and
+        the parameter or URL involved. Messages, counts and line numbers are left out so
+        that new traffic or edits elsewhere in the spec do not turn it into a new finding.
+        """
+        key = f"{self.rule_id}|{self.method}|{self.path}|{self.evidence.get('parameter', '')}|{self.evidence.get('url', '')}"
+        return hashlib.sha256(key.encode()).hexdigest()
 
 
 @dataclass(frozen=True)

@@ -41,3 +41,18 @@ def test_match(matcher: PathMatcher, path: str, expected: str | None) -> None:
 )
 def test_group_path(path: str, grouped: str) -> None:
     assert group_path(path) == grouped
+
+
+def test_index_keeps_specificity_order_across_literal_and_parameter_first_segments() -> None:
+    from shadowapi_guard.models import ApiSpec, Operation
+
+    paths = ["/{tenant}/x", "/users/{id}", "/users/me", "/{a}/{b}", "/users", "/"]
+    spec = ApiSpec(source="s", title="", version="", servers=[], operations=[Operation("GET", p, None, ()) for p in paths])
+    m = PathMatcher(spec)
+    assert m.match("/users/me") == "/users/me"
+    assert m.match("/users/x") == "/users/{id}"  # same specificity as /{tenant}/x: ties break by path
+    assert m.match("/acme/x") == "/{tenant}/x"
+    assert m.match("/acme/y") == "/{a}/{b}"
+    assert m.match("/users") == "/users"
+    assert m.match("/") == "/"
+    assert m.match("/a/b/c") is None

@@ -1,0 +1,4 @@
+# What the GitHub Action (action.yml) installs to run the CLI: its runtime dependency and the
+# build backend. See ci.in for how to regenerate action.txt (same command, this file).
+PyYAML>=6.0
+setuptools>=77

@@ -27,6 +27,10 @@ def render_console(report: Report) -> str:
     lines.append("")
     counts = report.count_by_severity()
     lines.append("Summary: " + ", ".join(f"{n} {sev}" for sev, n in counts.items()))
+    if report.baseline is not None:
+        lines.append(
+            f"Baseline: {report.baseline.source} ({len(report.suppressed)} suppressed, {report.stale_baseline_entries} no longer found)"
+        )
     if report.skipped_rules:
         lines.append(f"Skipped (need --traffic): {', '.join(report.skipped_rules)}")
     return "\n".join(lines) + "\n"

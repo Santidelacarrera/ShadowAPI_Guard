@@ -1,0 +1,6 @@
+# Extra tooling for the security, release and mutation-testing jobs, on top of ci.in.
+# See ci.in for how to regenerate tools.txt.
+-r ci.in
+bandit
+cyclonedx-bom
+mutmut
