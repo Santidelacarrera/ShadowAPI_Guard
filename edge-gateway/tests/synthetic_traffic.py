@@ -91,7 +91,7 @@ TRANSFORMS: dict[str, Callable[[str], str]] = {
 
 _FIRST = ["Ana", "Luis", "Camila", "Diego", "Valentina", "Mateo", "Sofía", "Tomás", "Javiera", "Pedro", "Marta", "John", "Emma", "Liam"]
 _LAST = ["Rojas", "Muñoz", "Soto", "Pérez", "Díaz", "Silva", "Smith", "Brown", "Johnson", "Lopez"]
-_ORG = ["Acme Corp", "Contoso", "Globex", "Initech", "Umbrella Foods", "Nexus Demo Co"]
+_ORG = ["Acme Corp", "Contoso", "Globex", "Initech", "Umbrella Foods", "Northwind Demo Co"]
 _PRODUCT = ["el plan Pro", "the Enterprise plan", "el módulo de facturación", "the reporting dashboard", "la integración con ERP",
             "the mobile app", "el agente de soporte", "the audit log"]
 _DEPT = ["finanzas", "legal", "soporte", "ventas", "RR.HH.", "compliance", "operaciones", "engineering"]

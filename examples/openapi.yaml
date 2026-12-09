@@ -1,0 +1,55 @@
+# Synthetic contract for a fictional store API. Used by the quickstart and tests.
+openapi: 3.0.3
+info:
+  title: Example Store API
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      security: []          # deliberately public: load balancer health checks
+      responses:
+        "200": {description: OK}
+  /products:
+    get:
+      operationId: listProducts
+      security: []          # deliberately public catalogue
+      responses:
+        "200": {description: OK}
+  /users:
+    get:
+      operationId: listUsers
+      responses:
+        "200": {description: OK}
+    post:
+      operationId: createUser
+      responses:
+        "201": {description: Created}
+  /users/{userId}:
+    get:
+      operationId: getUser
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200": {description: OK}
+  /users/me:
+    get:
+      operationId: getCurrentUser
+      responses:
+        "200": {description: OK}
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: OK}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

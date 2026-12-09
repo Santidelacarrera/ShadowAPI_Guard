@@ -159,7 +159,7 @@ def test_token_scopes_are_capped_by_tenant_policy(gw: Gateway) -> None:
 
 def test_valid_jwt_is_forwarded(gw: Gateway) -> None:
     r = post(gw, bearer())
-    assert r.status_code == 200 and r.json() == {"service": "ContextRAG_Engine", "tenant": "acme", "path": URL}
+    assert r.status_code == 200 and r.json() == {"service": "rag-service", "tenant": "acme", "path": URL}
 
 
 def test_valid_api_key_is_forwarded(gw: Gateway) -> None:

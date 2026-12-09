@@ -135,8 +135,8 @@ services:
       GUARD_ADMIN_API_KEY: ${GUARD_ADMIN_API_KEY:-dev-admin-key}
       # tenants: sha256 of each API key (here "acme-dev-key"); scopes bound what a tenant may call
       GUARD_TENANTS_JSON: '{"acme":{"api_keys_sha256":["7f2e6802f17f6ba210bb387707340e4fa6d03de0347ddcc5dd4ece4439694fce"],"scopes":["rag:query","consensus:run","consensus:read"],"rate_limit_per_minute":300}}'
-      GUARD_UPSTREAM_RAG: http://rag-mock:8000            # ContextRAG_Engine
-      GUARD_UPSTREAM_CONSENSUS: http://consensus-mock:8000   # MultiAgent_Consensus
+      GUARD_UPSTREAM_RAG: http://rag-mock:8000            # rag-service
+      GUARD_UPSTREAM_CONSENSUS: http://consensus-mock:8000   # consensus-service
       GUARD_EVENTS_URL: http://control-plane:8000          # perimeter events feed ShadowAPI drift/alerting
       GUARD_EVENTS_API_KEY: ${API_KEY:-dev-key}
       GUARD_CORS_ORIGINS: ${GUARD_CORS_ORIGINS:-}

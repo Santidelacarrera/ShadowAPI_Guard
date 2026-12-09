@@ -28,8 +28,8 @@ class HostRouter(httpx.AsyncBaseTransport):
 
     def __init__(self) -> None:
         self.apps = {
-            "rag.internal": make_upstream("ContextRAG_Engine", SIGNING_KEY),
-            "consensus.internal": make_upstream("MultiAgent_Consensus", SIGNING_KEY),
+            "rag.internal": make_upstream("rag-service", SIGNING_KEY),
+            "consensus.internal": make_upstream("consensus-service", SIGNING_KEY),
         }
         self._transports = {h: httpx.ASGITransport(app=a) for h, a in self.apps.items()}
         self.calls: list[httpx.Request] = []

@@ -1,0 +1,15 @@
+[
+  {"method": "GET", "path": "/v1/health", "status": 200},
+  {"method": "GET", "path": "/v1/products?page=2", "status": 200},
+  {"method": "GET", "path": "/v1/users", "status": 200, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "POST", "path": "/v1/users", "status": 201, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "GET", "path": "/v1/users/me", "status": 200, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "GET", "path": "/v1/users/41", "status": 200, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "DELETE", "path": "/v1/users/41", "status": 204, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "GET", "path": "/v1/orders/A-1001", "status": 200},
+  {"method": "GET", "path": "/v1/internal/debug/config", "status": 200},
+  {"method": "GET", "path": "/v1/users/41/export", "status": 200, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "GET", "path": "/v1/users/42/export", "status": 200, "headers": {"Authorization": "Bearer <redacted>"}},
+  {"method": "GET", "path": "/v1/products?api_key=<redacted>", "status": 200},
+  {"method": "GET", "path": "/v1/admin/login", "status": 404}
+]

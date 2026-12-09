@@ -68,7 +68,7 @@ def test_every_fixture_uses_reserved_hosts_and_fictional_data(case) -> None:  # 
 
 def test_fixture_files_declare_the_policy() -> None:
     readme = (FIXTURES / "README.md").read_text(encoding="utf-8")
-    for must in ("Mínimos", "Sin objetivo", "Hosts reservados", "Nexus Security & AI Lab"):
+    for must in ("Mínimos", "Sin objetivo", "Hosts reservados", "fabricado, inerte y determinista"):
         assert must in readme
 
 

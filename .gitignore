@@ -14,3 +14,11 @@ __pycache__/
 dashboard/node_modules/
 dashboard/dist/
 dashboard/.vite/
+
+# local configuration and CLI outputs
+.env
+*.env
+!.env.example
+*.sarif
+dist/
+build/

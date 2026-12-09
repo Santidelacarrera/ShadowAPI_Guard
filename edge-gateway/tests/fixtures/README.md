@@ -1,7 +1,7 @@
 # Fixtures de detección (sintéticos)
 
-Todo el material de esta carpeta es **fabricado, inerte y determinista**. Es parte del producto de
-**Nexus Security & AI Lab** y existe solo para medir las reglas defensivas del gateway.
+Todo el material de esta carpeta es **fabricado, inerte y determinista** y existe solo para medir
+las reglas defensivas del gateway.
 
 | Archivo | Contenido |
 |---|---|

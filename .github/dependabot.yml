@@ -1,0 +1,16 @@
+# Weekly dependency updates for the release artifact (CLI package, its Docker image) and CI actions.
+# The experimental components are not tracked here to keep the update volume reviewable.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}

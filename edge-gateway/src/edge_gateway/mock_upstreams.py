@@ -1,4 +1,4 @@
-"""Stand-ins for ContextRAG_Engine and MultiAgent_Consensus, for local development and tests.
+"""Stand-ins for rag-service and consensus-service, for local development and tests.
 
 They behave like well-behaved internal services: they trust the tenant only if the guard's signature verifies.
 """
@@ -33,8 +33,8 @@ def make_upstream(name: str, key: bytes) -> FastAPI:
 
 
 def rag_app() -> FastAPI:  # pragma: no cover - dev entry point (uvicorn --factory)
-    return make_upstream("ContextRAG_Engine", os.environ["GUARD_SIGNING_KEY"].encode())
+    return make_upstream("rag-service", os.environ["GUARD_SIGNING_KEY"].encode())
 
 
 def consensus_app() -> FastAPI:  # pragma: no cover
-    return make_upstream("MultiAgent_Consensus", os.environ["GUARD_SIGNING_KEY"].encode())
+    return make_upstream("consensus-service", os.environ["GUARD_SIGNING_KEY"].encode())

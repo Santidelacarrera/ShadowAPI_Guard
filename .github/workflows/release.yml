@@ -1,0 +1,58 @@
+# Runs when a version tag (v1.2.3) is pushed: checks, builds the CLI package,
+# creates the GitHub release with the artifacts and, if enabled, publishes to PyPI.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Tag must match the package version
+        run: |
+          VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+)\"', open('src/shadowapi_guard/__init__.py').read())[1])")
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != package version $VERSION"; exit 1; }
+      - run: pip install -e '.[dev]' build
+      - run: ruff check src tests && mypy && pytest
+      - run: python -m build
+      - name: Smoke test the built wheel
+        run: |
+          python -m venv /tmp/wheel && /tmp/wheel/bin/pip install dist/*.whl
+          /tmp/wheel/bin/shadowapi-guard scan --spec examples/openapi.yaml --traffic examples/clean-traffic.json
+      - uses: actions/upload-artifact@v4
+        with: {name: dist, path: dist/}
+
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist}
+      - name: Create the release with notes from CHANGELOG.md
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '/^## \[/{p = index($0, "[" v "]") > 0; next} /^\[[^]]+\]: /{p = 0} p' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+
+  pypi:
+    # Opt-in: set the repository variable PYPI_PUBLISH=true after configuring a PyPI
+    # trusted publisher (workflow release.yml, environment pypi). No token is stored.
+    needs: build
+    if: vars.PYPI_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: {name: pypi, url: "https://pypi.org/p/shadowapi-guard"}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist}
+      - uses: pypa/gh-action-pypi-publish@release/v1
