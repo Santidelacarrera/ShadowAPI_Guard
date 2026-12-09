@@ -1,0 +1,7 @@
+# Used by BuildKit for the root Dockerfile only (other images build from this context with their own rules).
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+src/**/__pycache__

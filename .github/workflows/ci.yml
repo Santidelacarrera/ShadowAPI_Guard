@@ -1,6 +1,35 @@
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
+  cli:
+    # The shadowapi-guard CLI package (src/shadowapi_guard): lint, types, tests on every supported Python.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python-version }}"}
+      - run: pip install -e '.[dev]'
+      - run: ruff check src tests
+      - run: ruff format --check src tests
+      - run: mypy
+      - run: pytest --cov=shadowapi_guard --cov-fail-under=90
+      - name: Smoke test the installed command on the bundled examples
+        run: |
+          shadowapi-guard scan --spec examples/openapi.yaml --traffic examples/clean-traffic.json
+          set +e; shadowapi-guard scan --spec examples/openapi.yaml --traffic examples/traffic.json --format sarif -o findings.sarif; code=$?; set -e
+          test "$code" -eq 1 && python -c "import json; assert json.load(open('findings.sarif'))['runs'][0]['results']"
+  cli-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t shadowapi-guard .
+      - run: docker run --rm -v "$PWD/examples:/work:ro" shadowapi-guard scan --spec /work/openapi.yaml --traffic /work/clean-traffic.json
   unit:
     runs-on: ubuntu-latest
     services:
@@ -59,7 +88,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install bandit
-      - run: bandit -c .bandit -r edge-gateway/src control-plane/app gateway scripts
+      - run: bandit -c .bandit -r src edge-gateway/src control-plane/app gateway scripts
   ebpf:
     # Smoke-tested locally (scripts/ebpf_smoke.sh); GitHub runners may restrict bpf(), hence continue-on-error.
     runs-on: ubuntu-latest

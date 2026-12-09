@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to the `shadowapi-guard` CLI are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+First public release of the passive CLI.
+
+### Added
+
+- `shadowapi-guard scan`: compares an OpenAPI 3.x or Swagger 2.0 contract (YAML or JSON) with an optional traffic capture (JSON array, NDJSON or HAR), fully offline.
+- Seven rules: `SAG001` shadow-endpoint, `SAG002` undocumented-method, `SAG003` unauthenticated-operation, `SAG004` auth-not-enforced, `SAG005` credentials-in-query, `SAG006` unobserved-operation, `SAG007` insecure-server-url.
+- Console, JSON (`schema_version: 1`) and SARIF 2.1.0 reports; `--output` to write to a file.
+- Exit codes `0` (clean), `1` (findings at or above `--fail-on`) and `2` (usage or input error); `--disable` to skip rules.
+- `shadowapi-guard rules` to list the rule catalogue; `python -m shadowapi_guard` entry point.
+- Server base-path handling, so `/v1/users/7` matches the documented `/users/{userId}` when `servers` declares `/v1`.
+- Synthetic examples in `examples/`, a multi-stage Docker image running as a non-root user, and a GitHub Actions job running ruff, mypy and pytest on Python 3.10 to 3.13.
+- Apache-2.0 license, security policy and contribution guide.
+
+### Changed
+
+- The previous README, which describes the experimental platform components (eBPF probe, Go detector, control plane, SaaS, edge gateway, dashboard), moved to `docs/PLATFORM.md`. Those components are not part of this release.
+
+### Removed
+
+- A personal notes file (`docs/obsidian/`) that did not belong in the public repository.
+
+[Unreleased]: https://github.com/Santidelacarrera/ShadowAPI_Guard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Santidelacarrera/ShadowAPI_Guard/releases/tag/v0.1.0
