@@ -191,7 +191,19 @@ jobs:
 
 Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`; empty uses the config file, else `low`), `disable` (space-separated rule ids), `baseline`, `config` (default: `.shadowapi-guard.yml` when present), `summary` (`true` appends a Markdown report to the job summary) and `python-version`. The action installs only hash-locked dependencies (`requirements/action.txt`). Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
 
-Without the action, install the CLI with `pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.1.0"` and call `shadowapi-guard scan` directly; the exit codes are the same.
+Without the action, install the CLI with `pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.2.0"` and call `shadowapi-guard scan` directly; the exit codes are the same.
+
+With [pre-commit](https://pre-commit.com), add the hook and give it the same arguments as the command:
+
+```yaml
+- repo: https://github.com/Santidelacarrera/ShadowAPI_Guard
+  rev: v0.2.0
+  hooks:
+    - id: shadowapi-guard
+      args: [--spec, openapi.yaml, --traffic, captures/staging.ndjson]
+```
+
+The hook runs when a spec or capture file (`.yaml`, `.yml`, `.json`, `.ndjson`, `.jsonl`, `.har`) changes.
 
 ## Verifying a release
 
@@ -235,7 +247,7 @@ The repository also contains **experimental** components that are not part of th
 ## Limitations
 
 - Results depend on the capture: an endpoint that was never called cannot be reported as shadow, and SAG006 cannot tell a dead endpoint from one the capture did not exercise.
-- `$ref` is not resolved. A path item that is only a `$ref` counts as documented, with unknown methods, so SAG002 and SAG006 cannot check it. Request and response bodies are not compared with schemas.
+- Path items that `$ref` another part of the same spec are resolved; references to other files are not fetched, so such a path counts as documented with unknown methods and SAG002 and SAG006 cannot check it. Request and response bodies are not compared with schemas.
 - Matching is by path template and method. Two different backends serving the same path look the same.
 - SAG004 trusts the status code in the capture: a `200` that renders a login page is still reported.
 

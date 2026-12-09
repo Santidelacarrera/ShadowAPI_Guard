@@ -23,8 +23,8 @@ Verify an artifact: `gh attestation verify <file> --repo Santidelacarrera/Shadow
 
 | Measure | Before this work (v0.1.0) | Now | How to reproduce |
 |---|---|---|---|
-| Tests | 66 | 181 | `pytest` |
-| Python versions tested in CI | 3.10 to 3.13 | 3.10 to 3.15 | `ci.yml`, job `cli` |
+| Tests | 66 | 188 | `pytest` |
+| Python versions and platforms tested in CI | 3.10 to 3.13 on Linux | 3.10 to 3.15 on Linux; 3.12 on Windows and macOS | `ci.yml`, jobs `cli` and `cli-os` |
 | Line coverage of `src/shadowapi_guard` | 94.85 % | 97 % | `pytest --cov=shadowapi_guard` |
 | Mutation score (mutmut 3.10) | 68.4 % of 1,483 mutants | 85.6 % of 2,173 mutants (the code grew with baselines, streaming, the config file and Markdown output) | `mutmut run && python scripts/mutation_summary.py mutants` |
 | Property-based tests (Hypothesis) | 0 | 13 properties; CI 300 examples each; 5,000 each in the weekly workflow | `HYPOTHESIS_PROFILE=fuzz pytest tests/test_properties.py` |

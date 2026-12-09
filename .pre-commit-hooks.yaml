@@ -1,0 +1,14 @@
+# pre-commit hook for projects that use shadowapi-guard. Give the spec and capture in args, e.g.
+#   - repo: https://github.com/Santidelacarrera/ShadowAPI_Guard
+#     rev: <tag or full commit SHA>
+#     hooks:
+#       - id: shadowapi-guard
+#         args: [--spec, openapi.yaml, --traffic, captures/staging.ndjson]
+- id: shadowapi-guard
+  name: shadowapi-guard (OpenAPI vs captured traffic)
+  description: Fail the commit on shadow, undocumented or unauthenticated endpoints.
+  entry: shadowapi-guard scan
+  language: python
+  pass_filenames: false
+  files: \.(ya?ml|json|ndjson|jsonl|har)$
+  require_serial: true

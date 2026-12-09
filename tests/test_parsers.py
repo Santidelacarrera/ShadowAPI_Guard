@@ -187,3 +187,75 @@ def test_status_variants_and_bad_url(tmp_path: Path) -> None:
     p.write_text(json.dumps([{"method": "GET", "url": "http://[bad/x"}]))
     with pytest.raises(InputError, match="invalid URL"):
         load_traffic(p)
+
+
+REF_SPEC = """
+openapi: 3.1.0
+info: {title: t, version: '1'}
+security: [{bearer: []}]
+paths:
+  /users/{id}:
+    $ref: '#/components/pathItems/User'
+  /me:
+    $ref: '#/paths/~1users~1%7Bid%7D'
+    summary: sibling keys are kept
+  /alias:
+    $ref: '#/components/pathItems/Alias'
+  /remote:
+    $ref: 'other.yaml#/paths/x'
+components:
+  pathItems:
+    User:
+      get: {operationId: getUser}
+      delete: {security: []}
+    Alias: {$ref: '#/components/pathItems/User'}
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+"""
+
+
+def test_local_ref_path_items_are_resolved(tmp_path: Path) -> None:
+    p = tmp_path / "s.yaml"
+    p.write_text(REF_SPEC)
+    spec = load_spec(p)
+    ops = {(o.method, o.path): o for o in spec.operations}
+    assert set(ops) == {(m, path) for path in ("/users/{id}", "/me", "/alias") for m in ("GET", "DELETE")}
+    assert ops[("GET", "/users/{id}")].operation_id == "getUser" and not ops[("GET", "/users/{id}")].is_public
+    assert ops[("DELETE", "/alias")].is_public
+    assert spec.opaque_paths == ["/remote"]
+    # Reported at the path key that holds the reference.
+    assert ops[("GET", "/me")].line == REF_SPEC.splitlines().index("  /me:") + 1
+
+
+@pytest.mark.parametrize(
+    ("components", "message"),
+    [
+        ("{pathItems: {A: {$ref: '#/components/pathItems/A'}}}", "loops"),
+        ("{pathItems: {}}", "target not found"),
+        ("{pathItems: {A: 3}}", "does not point to a path item"),
+        ("{pathItems: {A: {$ref: 7}}}", "must be a string"),
+    ],
+)
+def test_broken_local_refs_are_input_errors(tmp_path: Path, components: str, message: str) -> None:
+    p = tmp_path / "s.yaml"
+    p.write_text(f"openapi: 3.1.0\npaths:\n  /a: {{$ref: '#/components/pathItems/A'}}\ncomponents: {components}\n")
+    with pytest.raises(InputError, match=message):
+        load_spec(p)
+
+
+def test_unsupported_fragment_is_an_input_error(tmp_path: Path) -> None:
+    p = tmp_path / "s.yaml"
+    p.write_text("openapi: 3.1.0\npaths:\n  /a: {$ref: '#anchor'}\n")
+    with pytest.raises(InputError, match="unsupported"):
+        load_spec(p)
+
+
+def test_resolved_refs_take_part_in_matching(tmp_path: Path) -> None:
+    from shadowapi_guard.engine import analyze
+
+    p = tmp_path / "s.yaml"
+    p.write_text(REF_SPEC)
+    t = tmp_path / "t.json"
+    t.write_text(json.dumps([{"method": "PUT", "path": "/users/7", "status": 200, "headers": {"Authorization": "x"}}]))
+    report = analyze(load_spec(p), load_traffic(t))
+    assert [(f.rule_id, f.method, f.path) for f in report.findings if f.rule_id == "SAG002"] == [("SAG002", "PUT", "/users/{id}")]

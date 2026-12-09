@@ -5,8 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
+- pre-commit hook (`.pre-commit-hooks.yaml`, id `shadowapi-guard`).
+- CI runs the test suite on Windows and macOS as well as Linux.
+- Path items that are a local `$ref` (`#/components/pathItems/...` or another path) are resolved, so SAG002 and SAG006 check their methods. Loops and missing targets are input errors; references to other files stay unresolved (ADR 0013).
 - Config file `.shadowapi-guard.yml` (or `--config FILE`, `--no-config`) with `fail_on`, `baseline`, `disable`, `severity`, `credential_headers`, `credential_query_params` and `ignore_paths`; flags win for single values and add to lists; unknown keys are errors.
 - `--severity RULE_ID=LEVEL`, `--ignore-path PATTERN`, `--credential-header NAME` and `--credential-query-param NAME`. The JSON report has a new `ignored` count.
 - `--format markdown` for pull request comments and job summaries. The GitHub Action appends it to the job summary (`summary` input) and gains a `config` input; its `fail-on` input now defaults to the config file's value.
@@ -53,5 +58,6 @@ First public release of the passive CLI.
 
 - A personal notes file (`docs/obsidian/`) that did not belong in the public repository.
 
-[Unreleased]: https://github.com/Santidelacarrera/ShadowAPI_Guard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Santidelacarrera/ShadowAPI_Guard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Santidelacarrera/ShadowAPI_Guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Santidelacarrera/ShadowAPI_Guard/releases/tag/v0.1.0
