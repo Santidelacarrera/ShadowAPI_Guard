@@ -1,10 +1,10 @@
 # ShadowAPI Guard · Edge Gateway
 
-Producto de **Nexus Security & AI Lab**. Firewall perimetral y API gateway de entrada del ecosistema "Segundo Cerebro". Todo el tráfico de `Nexus-Client-Portal` pasa por aquí **antes** de llegar a `ContextRAG_Engine` o `MultiAgent_Consensus`.
+Componente **experimental** (no forma parte de la release `v0.1.0` del CLI). Firewall perimetral y API gateway de entrada: todo el tráfico del portal de clientes pasa por aquí **antes** de llegar a los servicios internos (`rag-service`, de consulta, y `consensus-service`, de ejecución de tareas).
 
 ```
-Nexus-Client-Portal ──▶ PerimeterMiddleware (filtro) ──▶ forwarder FastAPI ──▶ ContextRAG_Engine
-                          auth · tenant · shadow API        contexto firmado     MultiAgent_Consensus
+portal de clientes ──▶ PerimeterMiddleware (filtro) ──▶ forwarder FastAPI ──▶ rag-service
+                          auth · tenant · shadow API        contexto firmado     consensus-service
                           schema · WAF · anti-injection
                                   │
                                   └──▶ auditoría (JSON log + buffer) ──▶ control plane de ShadowAPI (POST /events)
@@ -75,7 +75,7 @@ Un evento JSON por decisión (`allowed`, `flagged`, `auth_failed`, `forbidden`, 
 **Falla cerrado**: sin firma/clave suficientes, sin método de autenticación, sin tenants o con upstreams inválidos, el servicio no arranca. El JWT debe llevar `exp`, `sub` y `tenant_id` (+ `scope`/`scopes`).
 
 ## Superficie documentada
-`POST /v1/rag/query` → ContextRAG_Engine · `POST /v1/consensus/run` y `GET /v1/consensus/runs/{run_id}` → MultiAgent_Consensus (`routes.py`, `schemas.py`). Todo lo demás es, por definición, una Shadow API.
+`POST /v1/rag/query` → rag-service · `POST /v1/consensus/run` y `GET /v1/consensus/runs/{run_id}` → consensus-service (`routes.py`, `schemas.py`). Todo lo demás es, por definición, una Shadow API.
 
 ## Ejecutar y probar (reproducible)
 Requisitos: Python ≥ 3.11 (probado con 3.12 y 3.13). Costo $0: solo herramientas libres.
@@ -106,7 +106,7 @@ cd ../deploy && docker compose --profile edge up -d --build   # gateway + mocks 
 ```
 
 ## Componentes reutilizables
-Pensados para varios proyectos de Nexus Security & AI Lab, **sin acoplarlos a un cliente** (una prueba lo verifica: solo biblioteca estándar, sin nombres de tenants ni de clientes):
+Pensados para reutilizarse en otros proyectos, **sin acoplarlos a un cliente** (una prueba lo verifica: solo biblioteca estándar, sin nombres de tenants ni de clientes):
 
 | Módulo | Qué ofrece |
 |---|---|

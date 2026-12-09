@@ -55,10 +55,10 @@ def test_rs256_token_is_accepted_and_hs256_confusion_rejected(make_gw: Callable[
 
 
 def test_issuer_and_audience_are_enforced(make_gw: Callable[..., Gateway]) -> None:
-    gw = make_gw(jwt_issuer="https://idp.example.com", jwt_audience="nexus-gateway")
-    ok = make_token(iss="https://idp.example.com", aud="nexus-gateway")
+    gw = make_gw(jwt_issuer="https://idp.example.com", jwt_audience="example-gateway")
+    ok = make_token(iss="https://idp.example.com", aud="example-gateway")
     assert gw.client.post(URL, json=RAG_BODY, headers=bearer(ok)).status_code == 200
-    for bad in (make_token(), make_token(iss="https://evil.example.com", aud="nexus-gateway"),
+    for bad in (make_token(), make_token(iss="https://evil.example.com", aud="example-gateway"),
                 make_token(iss="https://idp.example.com", aud="another-service")):
         assert gw.client.post(URL, json=RAG_BODY, headers=bearer(bad)).status_code == 401
 

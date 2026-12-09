@@ -18,11 +18,13 @@ First public release of the passive CLI.
 - `shadowapi-guard rules` to list the rule catalogue; `python -m shadowapi_guard` entry point.
 - Server base-path handling, so `/v1/users/7` matches the documented `/users/{userId}` when `servers` declares `/v1`.
 - Synthetic examples in `examples/`, a multi-stage Docker image running as a non-root user, and a GitHub Actions job running ruff, mypy and pytest on Python 3.10 to 3.13.
-- Apache-2.0 license, security policy and contribution guide.
+- Apache-2.0 license, security policy, contribution guide, code of conduct (Contributor Covenant 2.1), issue and pull request templates, and Dependabot for pip, Docker and GitHub Actions.
+- Release workflow: on a `v*` tag it checks that the tag matches the package version, builds and smoke-tests the wheel, and creates the GitHub release with notes from this file. PyPI publishing via trusted publishing is opt-in (`PYPI_PUBLISH` repository variable).
 
 ### Changed
 
 - The previous README, which describes the experimental platform components (eBPF probe, Go detector, control plane, SaaS, edge gateway, dashboard), moved to `docs/PLATFORM.md`. Those components are not part of this release.
+- The experimental edge gateway and its docs now use generic upstream names (`rag-service`, `consensus-service`) instead of internal project names.
 
 ### Removed
 

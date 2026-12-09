@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "edge-gateway"
 version = "0.1.0"
-description = "ShadowAPI Guard edge gateway: authenticated, sanitised, audited reverse proxy in front of ContextRAG_Engine and MultiAgent_Consensus"
+description = "ShadowAPI Guard edge gateway: authenticated, sanitised, audited reverse proxy in front of rag-service and consensus-service"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

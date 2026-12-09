@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in shadowapi-guard does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** report security vulnerabilities here: see SECURITY.md.
+        Use synthetic data only. Never paste real traffic captures, tokens or hostnames.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `shadowapi-guard --version`, or the commit you installed from.
+    validations: {required: true}
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      render: shell
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal spec and traffic that reproduce it
+      description: The smallest synthetic OpenAPI file and capture that show the problem.
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual result
+      description: Include the exit code (`echo $?`).
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python version, or Docker.

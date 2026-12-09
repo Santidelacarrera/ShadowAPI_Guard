@@ -1,0 +1,22 @@
+name: Feature or rule request
+description: Propose a new rule, input format or output option.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What risk or workflow is not covered today?
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: For a new rule, say what it flags, its severity and why, and give a synthetic example that should and should not trigger it.
+    validations: {required: true}
+  - type: checkboxes
+    id: passive
+    attributes:
+      label: Scope
+      options:
+        - label: The proposal stays passive (it does not require the CLI to send requests).

@@ -133,7 +133,7 @@ def render_report(generated: int = 3000, seed: int = 20261012) -> str:
     out = [
         "# Informe de detección con tráfico sintético",
         "",
-        "Producto de **Nexus Security & AI Lab**. Generado por `python scripts/evaluate_detection.py` "
+        "Generado por `python scripts/evaluate_detection.py` "
         f"(semilla `{seed}`, {generated} solicitudes legítimas generadas por perfil). Todo el material es sintético, inerte y "
         "determinista; la política de fixtures está en `tests/fixtures/README.md` y se hace cumplir en CI.",
         "",

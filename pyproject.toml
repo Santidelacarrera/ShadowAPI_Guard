@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shadowapi-guard"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Passive CLI that finds shadow (undocumented) and unauthenticated API endpoints by comparing OpenAPI with captured traffic."
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,6 +32,9 @@ shadowapi-guard = "shadowapi_guard.cli:main"
 Homepage = "https://github.com/Santidelacarrera/ShadowAPI_Guard"
 Issues = "https://github.com/Santidelacarrera/ShadowAPI_Guard/issues"
 Changelog = "https://github.com/Santidelacarrera/ShadowAPI_Guard/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "shadowapi_guard.__version__" }  # single source of truth
 
 [tool.setuptools.packages.find]
 where = ["src"]

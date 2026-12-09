@@ -1,4 +1,4 @@
-"""Secure propagation to ContextRAG_Engine / MultiAgent_Consensus: clean, signed security context."""
+"""Secure propagation to rag-service / consensus-service: clean, signed security context."""
 
 from __future__ import annotations
 
@@ -29,14 +29,14 @@ def upstream_seen(gw: Gateway, host: str = "rag.internal") -> dict[str, Any]:
 
 def test_rag_route_goes_to_context_rag_engine(gw: Gateway) -> None:
     r = gw.client.post(URL, json=RAG_BODY, headers=bearer())
-    assert r.status_code == 200 and r.json()["service"] == "ContextRAG_Engine"
+    assert r.status_code == 200 and r.json()["service"] == "rag-service"
     assert gw.upstream.calls[-1].url.host == "rag.internal"
 
 
 def test_consensus_routes_go_to_multi_agent_consensus(gw: Gateway) -> None:
     r = gw.client.post("/v1/consensus/run", json={"task": "evaluate vendor proposals", "agents": ["legal", "finance"], "max_rounds": 2},
                        headers=bearer())
-    assert r.status_code == 200 and r.json()["service"] == "MultiAgent_Consensus"
+    assert r.status_code == 200 and r.json()["service"] == "consensus-service"
     r = gw.client.get("/v1/consensus/runs/run-123", headers=bearer())
     assert r.status_code == 200 and r.json()["path"] == "/v1/consensus/runs/run-123"
     assert [c.url.host for c in gw.upstream.calls] == ["consensus.internal"] * 2

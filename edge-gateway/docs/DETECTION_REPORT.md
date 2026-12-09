@@ -1,6 +1,6 @@
 # Informe de detección con tráfico sintético
 
-Producto de **Nexus Security & AI Lab**. Generado por `python scripts/evaluate_detection.py` (semilla `20261012`, 3000 solicitudes legítimas generadas por perfil). Todo el material es sintético, inerte y determinista; la política de fixtures está en `tests/fixtures/README.md` y se hace cumplir en CI.
+Generado por `python scripts/evaluate_detection.py` (semilla `20261012`, 3000 solicitudes legítimas generadas por perfil). Todo el material es sintético, inerte y determinista; la política de fixtures está en `tests/fixtures/README.md` y se hace cumplir en CI.
 
 Los tiempos de escaneo no se incluyen aquí (varían según la máquina); el script los imprime por consola.
 

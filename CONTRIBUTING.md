@@ -39,6 +39,12 @@ CI runs them on Python 3.10, 3.11, 3.12 and 3.13, and also builds the Docker ima
 - Describe the user-visible effect in the PR, and add it under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 - By contributing you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
 
+## Releasing (maintainers)
+
+1. Move the `Unreleased` entries in `CHANGELOG.md` under a new version heading and bump `__version__` in `src/shadowapi_guard/__init__.py` (the only place the version lives).
+2. Merge to the default branch, then tag and push: `git tag -a vX.Y.Z -m "shadowapi-guard vX.Y.Z" && git push origin vX.Y.Z`.
+3. `.github/workflows/release.yml` verifies the tag, builds the package and creates the GitHub release. It publishes to PyPI only when the `PYPI_PUBLISH` repository variable is `true`.
+
 ## Reporting bugs and security issues
 
 Open a GitHub issue for bugs, with a minimal synthetic spec and capture that reproduce them. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
