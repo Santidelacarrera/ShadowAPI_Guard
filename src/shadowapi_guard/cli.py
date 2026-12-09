@@ -16,6 +16,7 @@ flags given on the command line win over the file.
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import sys
 from collections.abc import Sequence
@@ -152,13 +153,29 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         try:
             sys.stdout.write(rendered)
             sys.stdout.flush()
-        except BrokenPipeError:
+        except OSError as exc:
             # e.g. piped into `head`: the reader left, the exit code still matters.
+            # Windows reports a closed pipe as EINVAL rather than BrokenPipeError.
+            if not isinstance(exc, BrokenPipeError) and exc.errno != errno.EINVAL:
+                raise
             sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - avoid a second error at interpreter exit
 
     if args.write_baseline is not None:
         return EXIT_OK
     return EXIT_FINDINGS if report.failing(settings.fail_on) else EXIT_OK
+
+
+def _tolerate_unencodable_output() -> None:
+    """Escape characters the console cannot encode instead of failing the scan.
+
+    A spec title or path with non-ASCII characters, printed to a legacy Windows
+    code page or an ASCII-only pipe, would otherwise raise UnicodeEncodeError.
+    Files written with ``-o`` are always UTF-8.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None and (getattr(stream, "encoding", "") or "").lower().replace("-", "") != "utf8":
+            reconfigure(errors="backslashreplace")
 
 
 def _write(path: Path, text: str, what: str) -> None:
@@ -171,6 +188,7 @@ def _write(path: Path, text: str, what: str) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)  # argparse exits with 2 on usage errors
+    _tolerate_unencodable_output()
     try:
         if args.command == "rules":
             return _cmd_rules()

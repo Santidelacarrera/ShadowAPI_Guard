@@ -3,7 +3,7 @@ exit=0
   "schema_version": 1,
   "tool": {
     "name": "shadowapi-guard",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "spec": {
     "path": "examples/openapi.yaml",

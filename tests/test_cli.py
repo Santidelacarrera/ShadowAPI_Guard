@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -72,7 +73,7 @@ def test_json_report(spec_file: Path, write_traffic: Writer, tmp_path: Path) -> 
     t = write_traffic([{"method": "GET", "path": "/v1/hidden", "status": 200, "headers": AUTH}])
     out = tmp_path / "report.json"
     assert main(["scan", "--spec", str(spec_file), "--traffic", str(t), "--format", "json", "-o", str(out)]) == 1
-    doc = json.loads(out.read_text())
+    doc = json.loads(out.read_text(encoding="utf-8"))
     assert doc["schema_version"] == 1 and doc["tool"] == {"name": "shadowapi-guard", "version": __version__}
     assert doc["traffic"]["requests"] == 1
     first = doc["findings"][0]
@@ -173,10 +174,24 @@ def test_api_key_query_names_declared_in_the_spec_count_as_credentials(tmp_path:
     t = write_traffic([{"method": "GET", "path": "/a?key=1", "status": 200}])
     out = tmp_path / "r.json"
     main(["scan", "--spec", str(spec), "--traffic", str(t), "--format", "json", "-o", str(out)])
-    assert "SAG004" not in {f["rule_id"] for f in json.loads(out.read_text())["findings"]}
+    assert "SAG004" not in {f["rule_id"] for f in json.loads(out.read_text(encoding="utf-8"))["findings"]}
 
 
 def test_unwritable_output_exits_2(spec_file: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = tmp_path / "missing-dir" / "report.json"
     assert main(["scan", "--spec", str(spec_file), "-o", str(target)]) == 2
     assert f"cannot write report to {target}: No such file or directory" in capsys.readouterr().err
+
+
+def test_non_utf8_console_does_not_fail_the_scan(tmp_path: Path) -> None:
+    # A legacy Windows code page or an ASCII-only pipe cannot encode every spec title.
+    spec = tmp_path / "s.yaml"
+    spec.write_text('openapi: 3.0.3\ninfo: {title: "Café ✓ API", version: "1"}\npaths: {}\n', encoding="utf-8")
+    proc = subprocess.run(  # noqa: S603 - fixed argv, no user input
+        [sys.executable, "-m", "shadowapi_guard", "scan", "--spec", str(spec), "--format", "markdown"],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert b"Caf\\xe9 \\u2713 API" in proc.stdout

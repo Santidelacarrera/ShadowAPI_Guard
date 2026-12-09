@@ -1,8 +1,9 @@
 """OpenAPI 3.x / Swagger 2.0 reader.
 
 Only the parts the rules use are extracted: operations, their effective
-security requirements, security schemes and server URLs. ``$ref`` is not
-resolved because none of those parts are normally referenced.
+security requirements, security schemes and server URLs. Path items that are a
+local ``$ref`` (``#/components/pathItems/...`` or any JSON pointer in the same
+document) are resolved; references to other files are not (ADR 0013).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import yaml
 
@@ -44,9 +46,12 @@ def load_spec(path: str | Path) -> ApiSpec:
         if not isinstance(item, dict):
             continue
         if "$ref" in item and not any(m in item for m in HTTP_METHODS):
-            # `$ref` is not resolved: the path is documented, its methods are unknown.
-            opaque_paths.append(raw_path)
-            continue
+            resolved = _resolve_local_ref(doc, item, f"{p}: {raw_path}")
+            if resolved is None:
+                # Another file: the path is documented, its methods are unknown.
+                opaque_paths.append(raw_path)
+                continue
+            item = resolved
         for method in HTTP_METHODS:
             op = item.get(method)
             if not isinstance(op, dict):
@@ -67,7 +72,8 @@ def load_spec(path: str | Path) -> ApiSpec:
                     path=raw_path,
                     operation_id=op_id if isinstance(op_id, str) else None,
                     security=security,
-                    line=lines.get((raw_path, method)),
+                    # A referenced operation is reported at its path key, where the reference is.
+                    line=lines.get((raw_path, method), lines.get((raw_path, ""))),
                 )
             )
 
@@ -172,12 +178,56 @@ def _operation_lines(root: yaml.Node | None) -> tuple[int | None, dict[tuple[str
     if not isinstance(paths_node, yaml.MappingNode):
         return paths_line, out
     for key, item in paths_node.value:
+        out[(str(key.value), "")] = key.start_mark.line + 1
         if not isinstance(item, yaml.MappingNode):
             continue
         for mkey, _ in item.value:
             if isinstance(mkey.value, str) and mkey.value in HTTP_METHODS:
                 out[(str(key.value), mkey.value)] = mkey.start_mark.line + 1
     return paths_line, out
+
+
+_MAX_REF_HOPS = 16
+
+
+def _resolve_local_ref(doc: dict[str, Any], item: dict[str, Any], where: str) -> dict[str, Any] | None:
+    """Follow a same-document ``$ref`` chain to a path item; ``None`` for references to other files.
+
+    Sibling keys next to ``$ref`` (allowed by OpenAPI 3.1) override the referenced item.
+    """
+    siblings = {k: v for k, v in item.items() if k != "$ref"}
+    seen: set[str] = set()
+    current: Any = item
+    while isinstance(current, dict) and "$ref" in current:
+        ref = current["$ref"]
+        if not isinstance(ref, str):
+            raise InputError(f"{where}: '$ref' must be a string")
+        if not ref.startswith("#"):
+            return None
+        if ref in seen or len(seen) >= _MAX_REF_HOPS:
+            raise InputError(f"{where}: '$ref' chain loops or is longer than {_MAX_REF_HOPS} hops: {ref}")
+        seen.add(ref)
+        current = _json_pointer(doc, ref, where)
+    if not isinstance(current, dict):
+        raise InputError(f"{where}: '$ref' does not point to a path item object")
+    return {**current, **siblings}
+
+
+def _json_pointer(doc: Any, ref: str, where: str) -> Any:
+    # RFC 6901 in a URI fragment: percent-decode, then `~1` is `/` and `~0` is `~`.
+    pointer = unquote(ref[1:])
+    if pointer and not pointer.startswith("/"):
+        raise InputError(f"{where}: unsupported '$ref' {ref!r} (expected a JSON pointer such as #/components/pathItems/x)")
+    node = doc
+    for token in pointer.split("/")[1:]:
+        key = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and key in node:
+            node = node[key]
+        elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+            node = node[int(key)]
+        else:
+            raise InputError(f"{where}: '$ref' target not found: {ref}")
+    return node
 
 
 def _child_key(node: yaml.Node | None, name: str) -> tuple[yaml.Node, yaml.Node] | None:
