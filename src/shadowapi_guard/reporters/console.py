@@ -31,6 +31,8 @@ def render_console(report: Report) -> str:
         lines.append(
             f"Baseline: {report.baseline.source} ({len(report.suppressed)} suppressed, {report.stale_baseline_entries} no longer found)"
         )
+    if report.ignored:
+        lines.append(f"Ignored by path pattern: {report.ignored}")
     if report.skipped_rules:
         lines.append(f"Skipped (need --traffic): {', '.join(report.skipped_rules)}")
     return "\n".join(lines) + "\n"

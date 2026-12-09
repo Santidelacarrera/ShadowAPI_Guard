@@ -31,6 +31,7 @@ def report_dict(report: Report) -> dict[str, Any]:
             if report.baseline is not None
             else None
         ),
+        "ignored": report.ignored,
         "findings": [
             {
                 "rule_id": f.rule_id,

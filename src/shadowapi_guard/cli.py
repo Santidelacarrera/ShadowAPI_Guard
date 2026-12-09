@@ -8,6 +8,9 @@ Exit codes are part of the public contract so CI pipelines can gate on them:
 
 With ``--baseline``, findings listed in the baseline file are reported as suppressed
 and do not count. ``--write-baseline`` records the current findings and exits ``0``.
+
+Options can also come from ``.shadowapi-guard.yml`` (see :mod:`shadowapi_guard.config`);
+flags given on the command line win over the file.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from pathlib import Path
 
 from shadowapi_guard import __version__
 from shadowapi_guard.baseline import load_baseline, render_baseline
+from shadowapi_guard.config import Settings, find_config, load_config, parse_severity_overrides
 from shadowapi_guard.engine import analyze
 from shadowapi_guard.errors import InputError
 from shadowapi_guard.models import Severity
@@ -48,13 +52,43 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--output", "-o", type=Path, help="write the report to this file instead of stdout")
     scan.add_argument(
         "--fail-on",
-        default="low",
         choices=[s.label() for s in Severity],
         help="lowest severity that makes the exit code 1 (default: low, so info findings do not fail)",
     )
     scan.add_argument("--baseline", type=Path, metavar="FILE", help="ignore findings recorded in this baseline file")
     scan.add_argument("--write-baseline", type=Path, metavar="FILE", help="record the current findings as the accepted baseline and exit 0")
     scan.add_argument("--disable", action="append", default=[], metavar="RULE_ID", help="skip a rule, e.g. --disable SAG006 (repeatable)")
+    scan.add_argument(
+        "--severity",
+        action="append",
+        default=[],
+        metavar="RULE_ID=LEVEL",
+        help="change a rule's severity, e.g. --severity SAG006=low (repeatable)",
+    )
+    scan.add_argument(
+        "--ignore-path",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="drop findings whose path matches this glob, e.g. '/internal/*' (repeatable)",
+    )
+    scan.add_argument(
+        "--credential-header",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also treat this request header as a credential, e.g. X-Session-Token (repeatable)",
+    )
+    scan.add_argument(
+        "--credential-query-param",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also treat this query parameter as a credential (repeatable)",
+    )
+    config = scan.add_mutually_exclusive_group()
+    config.add_argument("--config", type=Path, metavar="FILE", help="config file (default: .shadowapi-guard.yml in the working directory)")
+    config.add_argument("--no-config", action="store_true", help="ignore any config file")
 
     sub.add_parser("rules", help="list the available rules")
     return parser
@@ -67,7 +101,24 @@ def _cmd_rules() -> int:
     return EXIT_OK
 
 
+def _settings(args: argparse.Namespace) -> Settings:
+    """Merge the config file (if any) with the flags: scalars from flags win, lists add up."""
+    path = None if args.no_config else (args.config or find_config(Path.cwd()))
+    base = load_config(path) if path is not None else Settings()
+    return Settings(
+        fail_on=Severity.parse(args.fail_on) if args.fail_on else base.fail_on,
+        baseline=args.baseline or base.baseline,
+        disable=(*base.disable, *args.disable),
+        severity={**base.severity, **parse_severity_overrides(args.severity, "--severity")},
+        credential_headers=(*base.credential_headers, *args.credential_header),
+        credential_query_params=(*base.credential_query_params, *args.credential_query_param),
+        ignore_paths=(*base.ignore_paths, *args.ignore_path),
+        source=base.source,
+    )
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
+    settings = _settings(args)
     spec = load_spec(args.spec)
     traffic = None
     if args.traffic is not None:
@@ -76,10 +127,22 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         schemes = spec.security_schemes.values()
         headers = [s.param_name for s in schemes if s.type == "apiKey" and s.location == "header" and s.param_name]
         query = [s.param_name for s in schemes if s.type == "apiKey" and s.location == "query" and s.param_name]
-        traffic = load_traffic(args.traffic, credential_headers=headers, credential_query_params=query)
+        traffic = load_traffic(
+            args.traffic,
+            credential_headers=[*headers, *settings.credential_headers],
+            credential_query_params=[*query, *settings.credential_query_params],
+        )
 
-    baseline = load_baseline(args.baseline) if args.baseline is not None else None
-    report = analyze(spec, traffic, str(args.traffic) if args.traffic else None, disabled=args.disable, baseline=baseline)
+    baseline = load_baseline(settings.baseline) if settings.baseline is not None else None
+    report = analyze(
+        spec,
+        traffic,
+        str(args.traffic) if args.traffic else None,
+        disabled=settings.disable,
+        baseline=baseline,
+        severity_overrides=settings.severity,
+        ignore_paths=settings.ignore_paths,
+    )
     rendered = REPORTERS[args.format](report)
     if args.write_baseline is not None:
         _write(args.write_baseline, render_baseline([*report.findings, *report.suppressed]), "baseline")
@@ -95,7 +158,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     if args.write_baseline is not None:
         return EXIT_OK
-    return EXIT_FINDINGS if report.failing(Severity.parse(args.fail_on)) else EXIT_OK
+    return EXIT_FINDINGS if report.failing(settings.fail_on) else EXIT_OK
 
 
 def _write(path: Path, text: str, what: str) -> None:

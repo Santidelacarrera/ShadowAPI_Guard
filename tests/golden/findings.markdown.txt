@@ -1,0 +1,16 @@
+exit=1
+## ShadowAPI Guard: Example Store API 1.0.0
+
+**3 high · 2 medium · 0 low · 2 info**
+
+Spec `examples/openapi.yaml` (7 operations), traffic `examples/traffic.json` (13 requests).
+
+| Severity | Rule | Endpoint | Finding |
+|---|---|---|---|
+| high | SAG001 shadow-endpoint | `GET /internal/debug/config` | GET /internal/debug/config is not documented in the OpenAPI contract (1 request(s) observed). |
+| high | SAG001 shadow-endpoint | `GET /users/{id}/export` | GET /users/{id}/export is not documented in the OpenAPI contract (2 request(s) observed). |
+| high | SAG004 auth-not-enforced | `GET /orders/{orderId}` | GET /orders/{orderId} requires authentication but answered 200 to 1 request(s) without credentials. |
+| medium | SAG002 undocumented-method | `DELETE /users/{userId}` | DELETE /users/{userId} was called but only GET is documented (1 request(s)). |
+| medium | SAG005 credentials-in-query | `GET /products` | GET /products was called with the credential-like query parameter 'api_key' (1 request(s)). |
+| info | SAG003 unauthenticated-operation | `GET /health` | GET /health has no authentication: explicitly marked public (`security: []` or `{}`). |
+| info | SAG003 unauthenticated-operation | `GET /products` | GET /products has no authentication: explicitly marked public (`security: []` or `{}`). |

@@ -61,3 +61,10 @@ def write_traffic(tmp_path: Path) -> Callable[[list[dict[str, Any]]], Path]:
 
 
 AUTH = {"Authorization": "Bearer x"}
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cwd(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The CLI reads `.shadowapi-guard.yml` from the working directory; run every test in an
+    # empty one so a config file in the checkout cannot change results.
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))

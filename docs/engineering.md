@@ -23,10 +23,10 @@ Verify an artifact: `gh attestation verify <file> --repo Santidelacarrera/Shadow
 
 | Measure | Before this work (v0.1.0) | Now | How to reproduce |
 |---|---|---|---|
-| Tests | 66 | 151 | `pytest` |
+| Tests | 66 | 181 | `pytest` |
 | Python versions tested in CI | 3.10 to 3.13 | 3.10 to 3.15 | `ci.yml`, job `cli` |
 | Line coverage of `src/shadowapi_guard` | 94.85 % | 97 % | `pytest --cov=shadowapi_guard` |
-| Mutation score (mutmut 3.10) | 68.4 % of 1,483 mutants | 86.7 % of 1,779 mutants (the code grew with baselines and streaming) | `mutmut run && python scripts/mutation_summary.py mutants` |
+| Mutation score (mutmut 3.10) | 68.4 % of 1,483 mutants | 85.6 % of 2,173 mutants (the code grew with baselines, streaming, the config file and Markdown output) | `mutmut run && python scripts/mutation_summary.py mutants` |
 | Property-based tests (Hypothesis) | 0 | 13 properties; CI 300 examples each; 5,000 each in the weekly workflow | `HYPOTHESIS_PROFILE=fuzz pytest tests/test_properties.py` |
 | Golden files | 0 | 10 (3 inputs × 3 formats, plus `rules`) | `pytest tests/test_golden.py` |
 
@@ -35,14 +35,16 @@ Mutation score per module at the last run:
 | module | mutants | killed | survived | not covered | score |
 |---|---:|---:|---:|---:|---:|
 | baseline.py | 96 | 90 | 6 | 0 | 93.8 % |
-| cli.py | 279 | 175 | 104 | 0 | 62.7 % |
-| engine.py | 90 | 85 | 5 | 0 | 94.4 % |
+| cli.py | 417 | 263 | 154 | 0 | 63.1 % |
+| config.py | 128 | 116 | 12 | 0 | 90.6 % |
+| engine.py | 126 | 120 | 6 | 0 | 95.2 % |
 | matching.py | 144 | 122 | 22 | 0 | 84.7 % |
-| models.py | 7 | 2 | 5 | 0 | 28.6 % |
+| models.py | 7 | 4 | 3 | 0 | 57.1 % |
 | parsers/openapi.py | 290 | 269 | 21 | 0 | 92.8 % |
 | parsers/traffic.py | 301 | 257 | 32 | 12 | 85.4 % |
-| reporters/console.py | 39 | 38 | 1 | 0 | 97.4 % |
-| reporters/json_report.py | 78 | 74 | 4 | 0 | 94.9 % |
+| reporters/console.py | 40 | 38 | 2 | 0 | 95.0 % |
+| reporters/json_report.py | 80 | 76 | 4 | 0 | 95.0 % |
+| reporters/markdown.py | 89 | 76 | 13 | 0 | 85.4 % |
 | reporters/sarif.py | 145 | 136 | 9 | 0 | 93.8 % |
 | rules.py | 310 | 294 | 16 | 0 | 94.8 % |
 
@@ -76,13 +78,14 @@ Two changes produced these numbers, each found by the benchmark:
 | Pipeline | `parsers` reduce files to `ApiSpec` and `Observation`; `engine` runs the rule checks in `rules.py` over a shared `PathMatcher`; `reporters` render a `Report`. Each stage depends only on `models.py` and the stage before it | - |
 | Finding identity | One fingerprint (`Finding.fingerprint`) used by SARIF and by baselines | [ADR 0006](adr/0006-sarif-with-stable-fingerprints.md) |
 | Adoption on existing APIs | Baselines suppress accepted findings; only new ones fail | [ADR 0009](adr/0009-baselines-for-incremental-adoption.md) |
+| Configuration | `.shadowapi-guard.yml` merged with flags in `config.py`; the engine receives resolved settings only | [ADR 0012](adr/0012-config-file-and-tuning-options.md) |
 | Privacy | Credential values are dropped during parsing | [ADR 0005](adr/0005-no-credential-values-in-reports.md) |
 
 ## Documentation and community
 
 | Item | State |
 |---|---|
-| Architecture decision records | 11 in [docs/adr/](adr/README.md) |
+| Architecture decision records | 12 in [docs/adr/](adr/README.md) |
 | Security policy, private vulnerability reporting, code of conduct, contribution guide, issue and PR templates | Done at v0.1.0 |
 | GitHub Action | [`action.yml`](../action.yml), exercised by the `cli-action` CI job |
 | Documentation website | Not done: the README and `docs/` are the documentation; a site needs GitHub Pages enabled |
