@@ -65,6 +65,18 @@ jobs:
           test "$NEVER_CODE" = 1 && test "$CLEAN_CODE" = 0 && test "$BASELINED_CODE" = 0
           python3 -c "import json; assert json.load(open('findings.sarif'))['runs'][0]['results']"
           python3 -c "import json; assert json.load(open('findings.json'))['summary']['high'] == 3"
+      - name: Config file is picked up from the working directory
+        run: |
+          printf 'fail_on: high\nignore_paths: ["/internal/*", "/users/*", "/orders/*"]\n' > .shadowapi-guard.yml
+      - name: Scan with the config file
+        id: withconfig
+        uses: ./
+        with: {spec: examples/openapi.yaml, traffic: examples/traffic.json, format: json, output: configured.json}
+      - name: Check the config was applied
+        env: {CODE: "${{ steps.withconfig.outputs.exit-code }}"}
+        run: |
+          test "$CODE" = 0
+          python3 -c "import json; d = json.load(open('configured.json')); assert d['ignored'] == 4 and d['summary']['high'] == 0, d"
   cli-docker:
     runs-on: ubuntu-latest
     steps:

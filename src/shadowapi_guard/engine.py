@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 
 from shadowapi_guard.baseline import Baseline
 from shadowapi_guard.matching import PathMatcher
@@ -27,6 +28,8 @@ class Report:
     baseline: Baseline | None = None
     # Baseline entries that no longer match a finding: fixed, or changed beyond recognition.
     stale_baseline_entries: int = 0
+    # Findings dropped because their path matched an `ignore_paths` pattern.
+    ignored: int = 0
 
     def count_by_severity(self) -> dict[str, int]:
         counts = {s.label(): 0 for s in sorted(Severity, reverse=True)}
@@ -44,11 +47,15 @@ def analyze(
     traffic_source: str | None = None,
     disabled: Iterable[str] = (),
     baseline: Baseline | None = None,
+    severity_overrides: Mapping[str, Severity] | None = None,
+    ignore_paths: Iterable[str] = (),
 ) -> Report:
     disabled_set = {d.upper() for d in disabled}
-    unknown = disabled_set - RULES.keys()
+    overrides = {k.upper(): v for k, v in (severity_overrides or {}).items()}
+    unknown = (disabled_set | overrides.keys()) - RULES.keys()
     if unknown:
         raise ValueError(f"unknown rule id(s): {', '.join(sorted(unknown))}")
+    patterns = tuple(ignore_paths)
     enabled = [r for r in RULES if r not in disabled_set]
     ctx = Context(spec=spec, traffic=traffic, traffic_source=traffic_source, matcher=PathMatcher(spec))
 
@@ -67,7 +74,11 @@ def analyze(
         run.extend(sorted(produced))
         findings.extend(f for f in check(ctx) if f.rule_id in produced)
 
-    findings.sort(key=lambda f: (-f.severity, f.rule_id, f.path, f.method))
+    if overrides:
+        findings = [replace(f, severity=overrides[f.rule_id]) if f.rule_id in overrides else f for f in findings]
+    kept = [f for f in findings if not _ignored(f.path, patterns)]
+    ignored = len(findings) - len(kept)
+    findings = sorted(kept, key=lambda f: (-f.severity, f.rule_id, f.path, f.method))
     suppressed: list[Finding] = []
     stale = 0
     if baseline is not None:
@@ -84,4 +95,11 @@ def analyze(
         suppressed=suppressed,
         baseline=baseline,
         stale_baseline_entries=stale,
+        ignored=ignored,
     )
+
+
+def _ignored(path: str, patterns: tuple[str, ...]) -> bool:
+    # Spec-wide findings (path "*") are about the contract as a whole, never about one path.
+    # fnmatch's `*` also matches `/`, so `/internal/*` covers every path below /internal.
+    return path != "*" and any(fnmatchcase(path, p) for p in patterns)

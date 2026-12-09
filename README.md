@@ -66,9 +66,11 @@ The image runs as an unprivileged user (UID 10001) and needs no network access.
 ## Usage
 
 ```text
-shadowapi-guard scan --spec SPEC [--traffic TRAFFIC] [--format {console,json,sarif}]
+shadowapi-guard scan --spec SPEC [--traffic TRAFFIC] [--format {console,json,markdown,sarif}]
                      [--output FILE] [--fail-on {info,low,medium,high}] [--disable RULE_ID]
-                     [--baseline FILE] [--write-baseline FILE]
+                     [--baseline FILE] [--write-baseline FILE] [--severity RULE_ID=LEVEL]
+                     [--ignore-path PATTERN] [--credential-header NAME] [--credential-query-param NAME]
+                     [--config FILE | --no-config]
 shadowapi-guard rules
 shadowapi-guard --version
 ```
@@ -77,12 +79,32 @@ shadowapi-guard --version
 |---|---|
 | `--spec` | OpenAPI 3.x or Swagger 2.0 file, YAML or JSON. Required. |
 | `--traffic` | Captured requests. Without it only the static rules run (SAG003, SAG005, SAG007) and the report lists the skipped ones. |
-| `--format` | `console` (default), `json` or `sarif`. |
+| `--format` | `console` (default), `json`, `markdown` (a table for pull request comments and job summaries) or `sarif`. |
 | `--output`, `-o` | Write the report to a file instead of stdout. |
 | `--fail-on` | Lowest severity that makes the exit code `1`. Default `low`, so `info` findings never fail a build. |
 | `--disable` | Skip a rule by id, e.g. `--disable SAG006`. Repeatable. |
 | `--baseline` | Suppress the findings recorded in this baseline file; only new findings count. |
 | `--write-baseline` | Record the current findings as the accepted baseline and exit `0`. |
+| `--severity` | Change a rule's severity, e.g. `--severity SAG006=low`. Repeatable. |
+| `--ignore-path` | Drop findings whose path template matches a glob, e.g. `'/internal/*'` (`*` also matches `/`). Repeatable; the reports count what was ignored. |
+| `--credential-header`, `--credential-query-param` | Also count this header or query parameter as credentials, for schemes the spec does not declare. Repeatable. |
+| `--config`, `--no-config` | Use this config file, or none. By default `.shadowapi-guard.yml` in the working directory is used when it exists. |
+
+### Config file
+
+Commit a `.shadowapi-guard.yml` so CI, the GitHub Action and local runs use the same options:
+
+```yaml
+fail_on: medium
+baseline: .shadowapi-baseline.json   # relative to this file
+disable: [SAG006]
+severity: {SAG007: low}
+credential_headers: [X-Session-Token]
+credential_query_params: [sig]
+ignore_paths: ["/health", "/internal/metrics/*"]
+```
+
+Flags win for single values (`--fail-on`, `--baseline`); list options from flags are added to the file's. Unknown keys are errors. See [ADR 0012](docs/adr/0012-config-file-and-tuning-options.md).
 
 ### Adopting on an existing API: baselines
 
@@ -137,6 +159,7 @@ Severity scale: **high** means likely exploitable now, **medium** a likely weakn
 
 - **console**: the human-readable report shown above.
 - **json**: a stable document (`schema_version: 1`) with `tool`, `spec`, `traffic`, `rules_run`, `rules_skipped`, `summary` (counts by severity) and `findings`. Each finding has `rule_id`, `rule`, `severity`, `method`, `path`, `message`, `location` (`file`, `line`) and `evidence` (counts, grouped example paths, status codes).
+- **markdown**: a GitHub-flavoured summary and table (first 100 findings), for pull request comments and `$GITHUB_STEP_SUMMARY`.
 - **sarif**: SARIF 2.1.0 with the full rule catalogue, `security-severity` scores and stable fingerprints. Results point at the operation's line in the spec, or at the `paths:` key for shadow endpoints, so code scanning can annotate the contract where the fix belongs. Run the scan from the repository root so the URI is relative; a spec outside the working directory is referenced by its absolute `file://` path.
 
 ## GitHub Actions integration
@@ -166,7 +189,7 @@ jobs:
         with: {sarif_file: shadowapi.sarif}
 ```
 
-Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`), `disable` (space-separated rule ids), `baseline` and `python-version`. The action installs only hash-locked dependencies (`requirements/action.txt`). Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
+Inputs: `spec` (required), `traffic`, `format` (`sarif` by default), `output` (`shadowapi-guard.sarif`), `fail-on` (`info`, `low`, `medium`, `high` or `never`; empty uses the config file, else `low`), `disable` (space-separated rule ids), `baseline`, `config` (default: `.shadowapi-guard.yml` when present), `summary` (`true` appends a Markdown report to the job summary) and `python-version`. The action installs only hash-locked dependencies (`requirements/action.txt`). Outputs: `exit-code` and `report`. `if: always()` uploads the report even when the scan step fails the job.
 
 Without the action, install the CLI with `pip install "git+https://github.com/Santidelacarrera/ShadowAPI_Guard@v0.1.0"` and call `shadowapi-guard scan` directly; the exit codes are the same.
 

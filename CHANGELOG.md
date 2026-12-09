@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Config file `.shadowapi-guard.yml` (or `--config FILE`, `--no-config`) with `fail_on`, `baseline`, `disable`, `severity`, `credential_headers`, `credential_query_params` and `ignore_paths`; flags win for single values and add to lists; unknown keys are errors.
+- `--severity RULE_ID=LEVEL`, `--ignore-path PATTERN`, `--credential-header NAME` and `--credential-query-param NAME`. The JSON report has a new `ignored` count.
+- `--format markdown` for pull request comments and job summaries. The GitHub Action appends it to the job summary (`summary` input) and gains a `config` input; its `fail-on` input now defaults to the config file's value.
+
 - Baselines: `scan --write-baseline FILE` records today's findings and `scan --baseline FILE` suppresses them, so CI fails only on new findings. Reports state how many findings were suppressed and how many baseline entries are stale; SARIF marks baselined results as suppressed; the JSON report has a new `baseline` key (`null` when unused). The GitHub Action has a `baseline` input.
 - NDJSON captures are streamed line by line: no file size limit (1 MiB per line), and about 4.7× lower peak memory (93 MB instead of 441 MB for 400,000 requests).
 - CI tests Python 3.14 and 3.15.

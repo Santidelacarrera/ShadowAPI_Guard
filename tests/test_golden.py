@@ -31,13 +31,13 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("fmt", ["console", "json", "sarif"])
+@pytest.mark.parametrize("fmt", ["console", "json", "markdown", "sarif"])
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_report_matches_golden_file(case: str, fmt: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # Paths in reports are relative to the working directory, as in a CI checkout.
     monkeypatch.chdir(REPO)
     out = tmp_path / "report"
-    code = main(["scan", "--spec", "examples/openapi.yaml", *CASES[case], "--format", fmt, "-o", str(out)])
+    code = main(["scan", "--no-config", "--spec", "examples/openapi.yaml", *CASES[case], "--format", fmt, "-o", str(out)])
     actual = out.read_text(encoding="utf-8")
     golden = GOLDEN / f"{case}.{fmt}.txt"
     if os.environ.get("UPDATE_GOLDEN"):

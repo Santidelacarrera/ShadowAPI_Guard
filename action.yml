@@ -21,9 +21,9 @@ inputs:
     required: false
     default: shadowapi-guard.sarif
   fail-on:
-    description: Lowest severity that fails the step (info, low, medium, high), or "never" to always pass.
+    description: Lowest severity that fails the step (info, low, medium, high), or "never" to always pass. Empty uses the config file, else low.
     required: false
-    default: low
+    default: ""
   disable:
     description: Space-separated rule ids to skip, e.g. "SAG006 SAG007".
     required: false
@@ -32,6 +32,14 @@ inputs:
     description: Baseline file (from `shadowapi-guard scan --write-baseline`); findings it lists are suppressed.
     required: false
     default: ""
+  config:
+    description: Config file. Empty uses .shadowapi-guard.yml in the working directory when it exists.
+    required: false
+    default: ""
+  summary:
+    description: Also write a Markdown report to the job summary ("true" or "false").
+    required: false
+    default: "true"
   python-version:
     description: Python version used to run the CLI.
     required: false
@@ -74,17 +82,26 @@ runs:
         SAG_FAIL_ON: ${{ inputs.fail-on }}
         SAG_DISABLE: ${{ inputs.disable }}
         SAG_BASELINE: ${{ inputs.baseline }}
+        SAG_CONFIG: ${{ inputs.config }}
+        SAG_SUMMARY: ${{ inputs.summary }}
       run: |
-        args=(scan --spec "$SAG_SPEC" --format "$SAG_FORMAT" --output "$SAG_OUTPUT")
+        cli="$RUNNER_TEMP/shadowapi-guard/bin/shadowapi-guard"
+        args=(scan --spec "$SAG_SPEC")
         [ -n "$SAG_TRAFFIC" ] && args+=(--traffic "$SAG_TRAFFIC")
         [ -n "$SAG_BASELINE" ] && args+=(--baseline "$SAG_BASELINE")
-        fail_on="$SAG_FAIL_ON"
-        [ "$fail_on" = "never" ] && fail_on=high
-        args+=(--fail-on "$fail_on")
+        [ -n "$SAG_CONFIG" ] && args+=(--config "$SAG_CONFIG")
+        case "$SAG_FAIL_ON" in
+          "") ;;
+          never) args+=(--fail-on high) ;;
+          *) args+=(--fail-on "$SAG_FAIL_ON") ;;
+        esac
         for rule in $SAG_DISABLE; do args+=(--disable "$rule"); done
         set +e
-        "$RUNNER_TEMP/shadowapi-guard/bin/shadowapi-guard" "${args[@]}"
+        "$cli" "${args[@]}" --format "$SAG_FORMAT" --output "$SAG_OUTPUT"
         code=$?
+        if [ "$SAG_SUMMARY" = "true" ] && [ "$code" -ne 2 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          "$cli" "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        fi
         set -e
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "report=$SAG_OUTPUT" >> "$GITHUB_OUTPUT"
