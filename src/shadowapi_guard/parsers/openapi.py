@@ -7,6 +7,7 @@ resolved because none of those parts are normally referenced.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,7 @@ MAX_SPEC_BYTES = 10 * 1024 * 1024
 def load_spec(path: str | Path) -> ApiSpec:
     p = Path(path)
     text = _read_text(p, MAX_SPEC_BYTES, "spec")
-    try:
-        doc = yaml.safe_load(text)
-        root_node = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError as exc:
-        raise InputError(f"{p}: not valid YAML/JSON: {exc}") from exc
+    doc, root_node = _parse(text, p)
     if not isinstance(doc, dict):
         raise InputError(f"{p}: expected an OpenAPI document (a mapping at the top level)")
     if "openapi" not in doc and "swagger" not in doc:
@@ -40,10 +37,15 @@ def load_spec(path: str | Path) -> ApiSpec:
     paths_line, lines = _operation_lines(root_node)
     global_security = _parse_security(doc.get("security"), f"{p}: top-level security")
     operations: list[Operation] = []
+    opaque_paths: list[str] = []
     for raw_path, item in paths.items():
         if not isinstance(raw_path, str) or not raw_path.startswith("/"):
             raise InputError(f"{p}: path keys must start with '/': {raw_path!r}")
         if not isinstance(item, dict):
+            continue
+        if "$ref" in item and not any(m in item for m in HTTP_METHODS):
+            # `$ref` is not resolved: the path is documented, its methods are unknown.
+            opaque_paths.append(raw_path)
             continue
         for method in HTTP_METHODS:
             op = item.get(method)
@@ -79,7 +81,24 @@ def load_spec(path: str | Path) -> ApiSpec:
         operations=operations,
         security_schemes=_security_schemes(doc),
         paths_line=paths_line,
+        opaque_paths=opaque_paths,
     )
+
+
+def _parse(text: str, p: Path) -> tuple[Any, yaml.Node | None]:
+    """Parse JSON or YAML; return the data and, for YAML, the node tree used for line numbers."""
+    try:
+        if text.lstrip().startswith("{"):
+            # JSON is tried first: YAML rejects valid JSON indented with tabs.
+            try:
+                return json.loads(text), None
+            except json.JSONDecodeError:
+                pass
+        return yaml.safe_load(text), yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as exc:
+        raise InputError(f"{p}: not valid YAML/JSON: {exc}") from exc
+    except (RecursionError, MemoryError) as exc:
+        raise InputError(f"{p}: document is too deeply nested or too large to parse") from exc
 
 
 def _read_text(p: Path, limit: int, what: str) -> str:

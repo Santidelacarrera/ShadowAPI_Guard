@@ -148,6 +148,8 @@ def check_shadow_and_methods(ctx: Context) -> Iterable[Finding]:
             shadow[(obs.method, group_path(ctx.matcher.strip_prefix(obs.path)))].append(obs)
             continue
         ops = ctx.matcher.operations(template)
+        if not ops:  # `$ref` path item: methods unknown, nothing to compare
+            continue
         if obs.method in ops or obs.method == "OPTIONS" or (obs.method == "HEAD" and "GET" in ops):
             # OPTIONS is CORS preflight and HEAD is served by GET in most frameworks.
             continue
@@ -270,7 +272,10 @@ def check_unobserved(ctx: Context) -> Iterable[Finding]:
 
 def check_insecure_servers(ctx: Context) -> Iterable[Finding]:
     for url in ctx.spec.servers:
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            continue
         if parts.scheme == "http" and (parts.hostname or "") not in _LOCAL_HOSTS:
             yield ctx.spec_finding("SAG007", f"Server {url} uses plain HTTP.", "*", "*", None, url=url)
 
@@ -289,8 +294,10 @@ def _examples(obs: list[Observation], limit: int = 3) -> list[str]:
     # Paths only, never query values: they may hold secrets or personal data.
     out: list[str] = []
     for o in obs:
-        if o.path not in out:
-            out.append(o.path)
+        # Grouped, so identifiers or tokens embedded in paths are not echoed back.
+        grouped = group_path(o.path)
+        if grouped not in out:
+            out.append(grouped)
         if len(out) == limit:
             break
     return out

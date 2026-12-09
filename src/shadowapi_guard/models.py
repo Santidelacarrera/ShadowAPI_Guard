@@ -64,6 +64,8 @@ class ApiSpec:
     operations: list[Operation]
     security_schemes: dict[str, SecurityScheme] = field(default_factory=dict)
     paths_line: int | None = None
+    # Paths whose item is a `$ref`: documented, but with unknown operations.
+    opaque_paths: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

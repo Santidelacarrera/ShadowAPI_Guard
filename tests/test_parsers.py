@@ -141,3 +141,49 @@ def test_empty_traffic_is_valid(tmp_path: Path) -> None:
     p = tmp_path / "t.json"
     p.write_text("  \n")
     assert load_traffic(p) == []
+
+
+def test_tab_indented_json_spec(tmp_path: Path) -> None:
+    p = tmp_path / "spec.json"
+    p.write_text('{\n\t"openapi": "3.0.0",\n\t"paths": {"/a": {"get": {}}}\n}')
+    assert [o.path for o in load_spec(p).operations] == ["/a"]
+
+
+def test_ref_path_items_are_documented_but_opaque(tmp_path: Path) -> None:
+    p = tmp_path / "s.yaml"
+    p.write_text("openapi: 3.0.0\npaths:\n  /x: {$ref: 'other.yaml#/x'}\n")
+    spec = load_spec(p)
+    assert spec.operations == [] and spec.opaque_paths == ["/x"]
+
+
+@pytest.mark.parametrize("name, content", [("s.yaml", "[" * 5000), ("s.json", "{" * 5000)])
+def test_deeply_nested_spec_is_input_error(tmp_path: Path, name: str, content: str) -> None:
+    p = tmp_path / name
+    p.write_text(content)
+    with pytest.raises(InputError):
+        load_spec(p)
+
+
+@pytest.mark.parametrize("content", ["[" * 100000, '{"method": "GET", "path": "/a"}\n' + "[" * 100000])
+def test_deeply_nested_traffic_is_input_error(tmp_path: Path, content: str) -> None:
+    p = tmp_path / "t.json"
+    p.write_text(content)
+    with pytest.raises(InputError):
+        load_traffic(p)
+
+
+def test_status_variants_and_bad_url(tmp_path: Path) -> None:
+    p = tmp_path / "t.json"
+    p.write_text(
+        json.dumps(
+            [
+                {"method": "GET", "path": "/a", "status": "200"},
+                {"method": "GET", "path": "/a", "status": 0},
+                {"method": "GET", "path": "/a", "status": True},
+            ]
+        )
+    )
+    assert [o.status for o in load_traffic(p)] == [200, None, None]
+    p.write_text(json.dumps([{"method": "GET", "url": "http://[bad/x"}]))
+    with pytest.raises(InputError, match="invalid URL"):
+        load_traffic(p)

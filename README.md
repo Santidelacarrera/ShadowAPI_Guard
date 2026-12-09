@@ -88,7 +88,7 @@ shadowapi-guard --version
 |---|---|
 | `0` | Analysis ran; no finding at or above `--fail-on`. |
 | `1` | Analysis ran; at least one finding at or above `--fail-on`. |
-| `2` | Usage or input error: unknown flag or rule id, unreadable file, malformed spec or traffic. |
+| `2` | Usage or input error: unknown flag or rule id, unreadable file, malformed spec or traffic. An unexpected internal error also exits `2`, never `1`. |
 
 ### Traffic formats
 
@@ -98,7 +98,7 @@ The format is detected from the content:
 - NDJSON / JSON Lines, one request object per line;
 - a HAR file, as exported by browser dev tools and most proxies.
 
-A request object needs `method` and `path` (or a full `url`). Optional: `status` (or `status_code`), `headers` (an object, or a HAR-style list of `{name, value}`), and `authenticated` (a boolean that overrides header inspection).
+A request object needs `method` and `path` (or a full `url`). Optional: `status` (or `status_code`; an integer or numeric string), `headers` (an object, or a HAR-style list of `{name, value}`), and `authenticated` (a boolean that overrides header inspection).
 
 A request counts as authenticated when it carries a non-empty `Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key` or `X-Auth-Token` header, or the header or query parameter named by an `apiKey` security scheme in the spec. You can replace credential values with placeholders before analysis: only their presence matters.
 
@@ -122,7 +122,7 @@ Severity scale: **high** means likely exploitable now, **medium** a likely weakn
 
 - **console**: the human-readable report shown above.
 - **json**: a stable document (`schema_version: 1`) with `tool`, `spec`, `traffic`, `rules_run`, `rules_skipped`, `summary` (counts by severity) and `findings`. Each finding has `rule_id`, `rule`, `severity`, `method`, `path`, `message`, `location` (`file`, `line`) and `evidence` (counts, grouped example paths, status codes).
-- **sarif**: SARIF 2.1.0 with the full rule catalogue, `security-severity` scores and stable fingerprints. Results point at the operation's line in the spec, or at the `paths:` key for shadow endpoints, so code scanning can annotate the contract where the fix belongs.
+- **sarif**: SARIF 2.1.0 with the full rule catalogue, `security-severity` scores and stable fingerprints. Results point at the operation's line in the spec, or at the `paths:` key for shadow endpoints, so code scanning can annotate the contract where the fix belongs. Run the scan from the repository root so the URI is relative; a spec outside the working directory is referenced by its absolute `file://` path.
 
 ## GitHub Actions integration
 
@@ -179,7 +179,7 @@ The repository also contains **experimental** components that are not part of th
 ## Limitations
 
 - Results depend on the capture: an endpoint that was never called cannot be reported as shadow, and SAG006 cannot tell a dead endpoint from one the capture did not exercise.
-- `$ref` is not resolved, and request and response bodies are not compared with schemas.
+- `$ref` is not resolved. A path item that is only a `$ref` counts as documented, with unknown methods, so SAG002 and SAG006 cannot check it. Request and response bodies are not compared with schemas.
 - Matching is by path template and method. Two different backends serving the same path look the same.
 - SAG004 trusts the status code in the capture: a `200` that renders a login page is still reported.
 

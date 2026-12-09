@@ -33,7 +33,9 @@ def _uri(path: str) -> str:
 
 def _result(f: Finding) -> dict[str, Any]:
     region = {"startLine": f.line} if f.line else {"startLine": 1}
-    fingerprint = hashlib.sha256(f"{f.rule_id}|{f.method}|{f.path}|{f.evidence.get('parameter', '')}".encode()).hexdigest()
+    fingerprint = hashlib.sha256(
+        f"{f.rule_id}|{f.method}|{f.path}|{f.evidence.get('parameter', '')}|{f.evidence.get('url', '')}".encode()
+    ).hexdigest()
     return {
         "ruleId": f.rule_id,
         "ruleIndex": list(RULES).index(f.rule_id),

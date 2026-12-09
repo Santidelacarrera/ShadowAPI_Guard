@@ -41,10 +41,14 @@ class PathMatcher:
         self._by_path: dict[str, dict[str, Operation]] = {}
         for op in spec.operations:
             self._by_path.setdefault(op.path, {})[op.method] = op
+        for opaque in spec.opaque_paths:
+            self._by_path.setdefault(opaque, {})
         templates = [self._compile(p) for p in self._by_path]
+        # Captures repeat the same paths many times; cache to keep large runs linear.
+        self._cache: dict[str, str | None] = {}
         # Prefer the most specific template: `/users/me` beats `/users/{id}`.
         self._templates = sorted(templates, key=lambda t: (-t.literal_segments, t.path))
-        prefixes = {_norm(urlsplit(s).path) for s in spec.servers}
+        prefixes = {_norm(_url_path(s)) for s in spec.servers}
         self._prefixes = sorted((p for p in prefixes if p != "/"), key=len, reverse=True)
 
     @staticmethod
@@ -65,6 +69,11 @@ class PathMatcher:
 
     def match(self, path: str) -> str | None:
         """Return the documented template for ``path``, or ``None``."""
+        if path not in self._cache:
+            self._cache[path] = self._match(path)
+        return self._cache[path]
+
+    def _match(self, path: str) -> str | None:
         candidates = [_norm(path)]
         stripped = self.strip_prefix(path)
         if stripped != candidates[0]:
@@ -77,6 +86,13 @@ class PathMatcher:
 
     def operations(self, template: str) -> dict[str, Operation]:
         return self._by_path.get(template, {})
+
+
+def _url_path(url: str) -> str:
+    try:
+        return urlsplit(url).path
+    except ValueError:  # malformed server URL: no base path to strip
+        return ""
 
 
 def group_path(path: str) -> str:

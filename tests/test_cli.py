@@ -123,3 +123,33 @@ def test_bundled_examples(capsys: pytest.CaptureFixture[str]) -> None:
 def test_module_entry_point_and_version() -> None:
     proc = subprocess.run([sys.executable, "-m", "shadowapi_guard", "--version"], capture_output=True, text=True, check=False)
     assert proc.returncode == 0 and proc.stdout.strip() == f"shadowapi-guard {__version__}"
+
+
+def test_unexpected_crash_exits_2(spec_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def boom(*_: object, **__: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("shadowapi_guard.cli.analyze", boom)
+    assert main(["scan", "--spec", str(spec_file)]) == 2
+    assert "internal error" in capsys.readouterr().err
+
+
+def test_broken_pipe_keeps_exit_code() -> None:
+    proc = subprocess.Popen(  # noqa: S603 - fixed argv, no user input
+        [
+            sys.executable,
+            "-m",
+            "shadowapi_guard",
+            "scan",
+            "--spec",
+            str(EXAMPLES / "openapi.yaml"),
+            "--traffic",
+            str(EXAMPLES / "traffic.json"),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    proc.stdout.close()  # reader goes away before the report is written
+    _, err = proc.communicate()
+    assert proc.returncode == 1 and b"Traceback" not in err

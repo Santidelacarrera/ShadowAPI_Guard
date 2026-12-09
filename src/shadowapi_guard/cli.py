@@ -10,6 +10,7 @@ Exit codes are part of the public contract so CI pipelines can gate on them:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -45,7 +46,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on",
         default="low",
         choices=[s.label() for s in Severity],
-        help="lowest severity that makes the exit code 1 (default: low; info findings never fail)",
+        help="lowest severity that makes the exit code 1 (default: low, so info findings do not fail)",
     )
     scan.add_argument("--disable", action="append", default=[], metavar="RULE_ID", help="skip a rule, e.g. --disable SAG006 (repeatable)")
 
@@ -79,7 +80,13 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         except OSError as exc:
             raise InputError(f"cannot write report to {args.output}: {exc.strerror or exc}") from exc
     else:
-        sys.stdout.write(rendered)
+        try:
+            sys.stdout.write(rendered)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # e.g. piped into `head`: the reader left, the exit code still matters.
+            sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - avoid a second error at interpreter exit
+
     return EXIT_FINDINGS if report.failing(Severity.parse(args.fail_on)) else EXIT_OK
 
 
@@ -92,4 +99,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_scan(args)
     except (InputError, ValueError) as exc:
         print(f"shadowapi-guard: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except Exception as exc:
+        # Never let a crash look like "findings" (exit 1) to a CI pipeline.
+        print(f"shadowapi-guard: internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_ERROR

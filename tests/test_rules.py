@@ -132,3 +132,16 @@ def test_findings_sorted_by_severity(spec_file: Path, write_traffic: Writer) -> 
     t = write_traffic([{"method": "GET", "path": "/shadow", "status": 200}])
     sev = [f.severity for f in run(spec_file, t).findings]
     assert sev == sorted(sev, reverse=True)
+
+
+def test_ref_path_is_not_shadow(tmp_path: Path, write_traffic: Writer) -> None:
+    p = tmp_path / "s.yaml"
+    p.write_text("openapi: 3.0.0\npaths:\n  /x/{id}: {$ref: 'other.yaml#/x'}\n")
+    t = write_traffic([{"method": "DELETE", "path": "/x/1", "status": 200, "authenticated": True}])
+    assert [i for i in ids(run(p, t)) if i in ("SAG001", "SAG002")] == []
+
+
+def test_example_paths_are_grouped(spec_file: Path, write_traffic: Writer) -> None:
+    t = write_traffic([{"method": "GET", "path": "/v1/items/3fa85f64-5717-4562-b3fc-2c963f66afa6", "status": 200}])
+    (f,) = [f for f in run(spec_file, t).findings if f.rule_id == "SAG004"]
+    assert f.evidence["examples"] == ["/v1/items/{id}"]

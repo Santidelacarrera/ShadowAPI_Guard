@@ -60,6 +60,8 @@ def _records(text: str, p: Path) -> list[Any]:
         doc = json.loads(stripped)
     except json.JSONDecodeError:
         return _ndjson(stripped, p)
+    except (RecursionError, MemoryError) as exc:
+        raise InputError(f"{p}: document is too deeply nested or too large to parse") from exc
     if isinstance(doc, list):
         return doc
     if isinstance(doc, dict):
@@ -82,6 +84,8 @@ def _ndjson(text: str, p: Path) -> list[Any]:
             out.append(json.loads(line))
         except json.JSONDecodeError as exc:
             raise InputError(f"{p}:{lineno}: invalid JSON: {exc.msg}") from exc
+        except (RecursionError, MemoryError) as exc:
+            raise InputError(f"{p}:{lineno}: line is too deeply nested or too large to parse") from exc
     return out
 
 
@@ -105,14 +109,16 @@ def _observation(rec: Any, i: int, p: Path, cred_headers: frozenset[str], cred_q
     if not isinstance(target, str) or not target:
         raise InputError(f"{where}: missing 'path' or 'url'")
 
-    parts = urlsplit(target)
+    try:
+        parts = urlsplit(target)
+    except ValueError as exc:
+        raise InputError(f"{where}: invalid URL {target!r}: {exc}") from exc
     path = parts.path or "/"
     if not path.startswith("/"):
         raise InputError(f"{where}: path must start with '/': {target!r}")
     params = tuple(sorted({k for k, _ in parse_qsl(parts.query, keep_blank_values=True)}))
 
-    status_raw = rec.get("status", rec.get("status_code"))
-    status = status_raw if isinstance(status_raw, int) and not isinstance(status_raw, bool) and status_raw > 0 else None
+    status = _status(rec.get("status", rec.get("status_code")))
 
     auth = rec.get("authenticated")
     if isinstance(auth, bool):
@@ -129,6 +135,15 @@ def _observation(rec: Any, i: int, p: Path, cred_headers: frozenset[str], cred_q
         has_credentials=has_creds,
         index=i,
     )
+
+
+def _status(raw: Any) -> int | None:
+    # Some exporters write the status as a string ("200"); HAR uses 0 for "no response".
+    if isinstance(raw, str) and raw.strip().isdigit():
+        raw = int(raw.strip())
+    if isinstance(raw, int) and not isinstance(raw, bool) and 100 <= raw <= 599:
+        return raw
+    return None
 
 
 def _header_names(headers: Any) -> set[str]:
