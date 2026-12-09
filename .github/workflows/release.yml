@@ -38,7 +38,8 @@ jobs:
         run: |
           /tmp/wheel/bin/python -m pip uninstall --yes --quiet pip  # installer tooling is not a runtime dependency
           mkdir sbom
-          cyclonedx-py environment --pyproject pyproject.toml --output-reproducible --of JSON \
+          # No --output-reproducible: it drops serialNumber, and actions/attest-sbom rejects a CycloneDX file without one.
+          cyclonedx-py environment --pyproject pyproject.toml --of JSON \
             -o "sbom/shadowapi-guard-${GITHUB_REF_NAME}.cdx.json" /tmp/wheel/bin/python
       - name: Sign SLSA build provenance for the wheel and sdist
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
