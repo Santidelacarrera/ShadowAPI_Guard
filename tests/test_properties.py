@@ -247,3 +247,21 @@ def test_raising_fail_on_never_increases_failures(capture: tuple[list[dict[str, 
     report = analyze(spec, load_traffic(_write(json.dumps(records), ".json")))
     counts = [len(report.failing(s)) for s in sorted(Severity)]
     assert counts == sorted(counts, reverse=True)
+
+
+@given(
+    st.lists(st.lists(segments | st.just("{p}") | st.just("x{p}"), min_size=0, max_size=4), min_size=1, max_size=10),
+    st.lists(st.lists(segments | st.just("x1") | st.just(""), min_size=0, max_size=5), min_size=1, max_size=10),
+)
+def test_indexed_matching_agrees_with_a_linear_scan(templates: list[list[str]], paths: list[list[str]]) -> None:
+    # The matcher indexes templates by segment count and first segment for speed; it must
+    # return exactly what trying every template in specificity order would return.
+    spec_paths = sorted({"/" + "/".join(t) for t in templates})
+    spec = ApiSpec(source="s", title="", version="", servers=[], operations=[Operation("GET", p, None, ()) for p in spec_paths])
+    matcher = PathMatcher(spec)
+    ordered = sorted((PathMatcher._compile(p) for p in spec_paths), key=lambda t: (-t.literal_segments, t.path))
+    for segs in paths:
+        concrete = "/" + "/".join(segs)
+        norm = concrete.rstrip("/") or "/"
+        expected = next((t.path for t in ordered if t.regex.match(norm)), None)
+        assert matcher.match(concrete) == expected

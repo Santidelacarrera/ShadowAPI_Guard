@@ -36,7 +36,7 @@ METHODS = ["get", "post", "put", "delete"]
 
 
 def make_inputs(directory: Path, n_ops: int, n_requests: int, seed: int = 7) -> tuple[Path, Path]:
-    rng = random.Random(seed)  # noqa: S311 - synthetic benchmark data, not security
+    rng = random.Random(seed)  # noqa: S311  # nosec B311 - synthetic benchmark data, not security
     resources = [f"res{i}" for i in range(max(1, n_ops // 4))]
     paths: dict[str, dict[str, Any]] = {}
     for i in range(n_ops):
