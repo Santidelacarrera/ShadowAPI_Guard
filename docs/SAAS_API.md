@@ -26,6 +26,14 @@ Roles: `viewer` lectura · `analyst` + triage (aceptar, decidir incidentes) · `
 | `GET/PUT /tenants/{t}/settings` | viewer/admin | `store_body_samples`, `event_retention_days`, `bola_ignore_principals` |
 | `PUT/DELETE /tenants/{t}/integrations/slack` | admin | solo `https://hooks.slack.com/…`; plan con `slack` |
 | `GET /tenants/{t}/usage` | viewer | consumo vs plan |
+| `PUT/GET/DELETE /tenants/{t}/integrations/oidc` | admin | `sso` (Enterprise). `{issuer, audience, jwks_url, role_claim, role_map, default_role, enabled}`; quitar la configuración revoca todas las sesiones SSO |
+| `PUT/GET/DELETE /tenants/{t}/integrations/saml` | admin | `sso`. `{idp_entity_id, sso_url, idp_certs[1..3 PEM], sp_entity_id, acs_url, role_attribute, role_map, default_role, enabled, return_url, slo_url?, idp_slo_url?}`; borrarla revoca todas las sesiones SAML |
+| `POST /tenants/{t}/integrations/scim/token`, `GET`/`DELETE …/integrations/scim` | admin | `sso`. Activa/rota el token SCIM (se muestra una vez) / estado / desactiva |
+| `GET/POST/PUT/PATCH/DELETE /tenants/{t}/scim/v2/Users[/{id}]` y `…/Groups[/{id}]`, `ServiceProviderConfig`, `ResourceTypes` | token `scim_…` | SCIM 2.0 |
+| `PUT /tenants/{t}/integrations/scim/group-roles` | admin | `{role_map}`: grupos SCIM → rol; con mapa no vacío los grupos son la única fuente de roles |
+| `POST /v1/auth/saml/{t}/slo` | público (firma SAML) | `LogoutRequest` firmado del IdP: revoca las sesiones de ese NameID |
+| `GET /v1/auth/sso/methods?tenant=`, `GET /v1/auth/saml/{t}/login`, `GET …/metadata`, `POST …/acs`, `POST /v1/auth/logout` | público | flujo SAML; `404` uniforme si no hay SSO |
+| `GET /v1/auth/oidc/config?tenant=` | público | solo `{issuer, client_id}`; tenant inexistente, suspendido o sin SSO responden igual (`404`) |
 | `GET /tenants/{t}/audit?format=json\|csv` | admin | CSV requiere `audit_export`; celdas neutralizadas contra inyección de fórmulas |
 | `GET /tenants/{t}/ci/webhook-secret`, `POST …/rotate` | admin | `ci_integration` |
 | `DELETE /tenants/{t}/principals/{principal_ref}` | admin | derecho de supresión por seudónimo |

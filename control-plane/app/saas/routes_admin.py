@@ -11,7 +11,8 @@ from sqlalchemy import delete, func, select, update
 from typing import Annotated, Any
 
 from .. import db
-from . import models, notifier, plans
+from ..config import settings
+from . import models, notifier, oidc, plans
 from .security import (ROLES, TenantCtx, digest, new_secret, platform_admin, policy_key, require, webhook_secret)
 from .store import audit, get_tenant, iso, jloads, tenant_settings, utcnow
 
@@ -202,7 +203,10 @@ class SettingsIn(BaseModel):
 @router.get("/tenants/{tenant_id}/settings")
 def get_settings(ctx: TenantCtx = Depends(require("viewer"))) -> dict:
     t = get_tenant(ctx.tenant_id) or {}
-    return {**tenant_settings(t), "plan": t.get("plan"), "slack_configured": bool(t.get("slack_webhook_url"))}
+    s = tenant_settings(t)
+    for k in ("oidc", "saml", "scim"):
+        s.pop(k, None)        # IdP group names and the SCIM token digest are not for every viewer; admins read them from /integrations/*
+    return {**s, "plan": t.get("plan"), "slack_configured": bool(t.get("slack_webhook_url"))}
 
 
 @router.put("/tenants/{tenant_id}/settings")
@@ -236,6 +240,64 @@ def delete_slack(ctx: TenantCtx = Depends(require("admin", "slack"))) -> dict:
         c.execute(update(models.tenants).where(models.tenants.c.id == ctx.tenant_id).values(slack_webhook_url=None))
     audit(ctx.tenant_id, ctx.actor, "integration.slack.remove")
     return {"slack_configured": False}
+
+
+# ---- SSO (OpenID Connect) ----------------------------------------------------------------------------------------------
+
+class OIDCIn(BaseModel):
+    issuer: str = Field(max_length=300)
+    audience: str = Field(max_length=256, description="the OIDC client id of the dashboard application")
+    jwks_url: str = Field(max_length=300)
+    role_claim: str = Field(default="groups", max_length=64)
+    role_map: dict[str, str] = Field(description="IdP group -> viewer | analyst | admin")
+    default_role: str | None = None
+    enabled: bool = True
+
+
+@router.put("/tenants/{tenant_id}/integrations/oidc")
+def put_oidc(o: OIDCIn, ctx: TenantCtx = Depends(require("admin", "sso"))) -> dict:
+    try:
+        cfg = oidc.validate_config(o.model_dump(), settings.oidc_allow_insecure_loopback)
+    except oidc.OIDCConfigError as e:
+        raise HTTPException(422, str(e)) from None
+    t = get_tenant(ctx.tenant_id) or {}
+    cur = jloads(t.get("settings"), {})
+    cur["oidc"] = cfg
+    with db.get_engine().begin() as c:
+        c.execute(update(models.tenants).where(models.tenants.c.id == ctx.tenant_id).values(settings=json.dumps(cur, sort_keys=True)))
+    oidc.reset_cache()
+    audit(ctx.tenant_id, ctx.actor, "integration.oidc.set", cfg["issuer"], {"audience": cfg["audience"], "groups": sorted(cfg["role_map"])})
+    return cfg
+
+
+@router.get("/tenants/{tenant_id}/integrations/oidc")
+def get_oidc(ctx: TenantCtx = Depends(require("admin", "sso"))) -> dict:
+    t = get_tenant(ctx.tenant_id) or {}
+    return jloads(t.get("settings"), {}).get("oidc") or {"enabled": False}
+
+
+@router.delete("/tenants/{tenant_id}/integrations/oidc")
+def delete_oidc(ctx: TenantCtx = Depends(require("admin", "sso"))) -> dict:
+    t = get_tenant(ctx.tenant_id) or {}
+    cur = jloads(t.get("settings"), {})
+    cur.pop("oidc", None)
+    with db.get_engine().begin() as c:
+        c.execute(update(models.tenants).where(models.tenants.c.id == ctx.tenant_id).values(settings=json.dumps(cur, sort_keys=True)))
+    audit(ctx.tenant_id, ctx.actor, "integration.oidc.remove")
+    return {"enabled": False}
+
+
+auth_router = APIRouter(prefix="/v1/auth", tags=["auth"])
+
+
+@auth_router.get("/oidc/config")
+def oidc_public_config(tenant: Annotated[str, Query(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")]) -> dict:
+    """What the browser needs to start the PKCE flow for a tenant. Unknown, suspended and unconfigured tenants answer alike."""
+    t = get_tenant(tenant)
+    cfg = oidc.public_config(jloads(t.get("settings"), {}).get("oidc")) if t and t["status"] == "active" and plans.has_feature(t["plan"], "sso") else None
+    if not cfg:
+        raise HTTPException(404, "single sign-on is not configured")
+    return cfg
 
 
 @router.get("/tenants/{tenant_id}/usage")

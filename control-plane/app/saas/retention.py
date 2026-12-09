@@ -25,4 +25,6 @@ def prune() -> dict:
             out["batches"] += c.execute(delete(models.batches).where(models.batches.c.tenant_id == t.id,
                                                                     models.batches.c.received_at < cut)).rowcount
         out["hourly"] = c.execute(delete(models.hourly).where(models.hourly.c.hour < now - timedelta(days=90))).rowcount
+    from . import directory
+    out["sso"] = directory.purge_expired()      # expired SAML requests/assertion ids/sessions
     return out

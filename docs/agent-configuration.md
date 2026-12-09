@@ -52,6 +52,19 @@ Cota de memoria: `QUEUE_SIZE + WORKERS × BATCH_MAX_EVENTS` eventos (cada uno �
 
 Rotación de clave de seudonimización: poner la nueva clave y un nuevo `KEY_ID` ⇒ las referencias nuevas no correlacionan con las antiguas (el SaaS debe tratar `pseudonym_key_id` como parte de la identidad de la referencia). La clave por tenant se deriva con HMAC del `AGENT_TENANT_ID`.
 
+## Spool en disco (opcional)
+
+Sin spool, los eventos que no se pueden entregar tras el presupuesto de reintentos se cuentan como `failed` y los que quedan en memoria al vencer el plazo de apagado como `dropped`. Con spool se **escriben a disco** y se reenvían cuando el SaaS vuelve, también tras un reinicio.
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `AGENT_SPOOL_DIR` | — (desactivado) | Directorio del spool. Se crea `0700`; en Unix se **rechaza** si es accesible a grupo/otros |
+| `AGENT_SPOOL_MAX_MB` | `256` | Presupuesto de disco (1–65536 MiB). Al llenarse se expulsan los lotes **más antiguos** y se cuentan |
+| `AGENT_SPOOL_MAX_AGE` | `24h` | Antigüedad máxima (1 min–30 d); lo caducado se borra y se cuenta |
+| `AGENT_SPOOL_REPLAY_INTERVAL` | `15s` | Cadencia del reenvío (da prioridad al tráfico en vivo: no reenvía si el buffer supera el 50 %) |
+
+Garantías: solo se escribe lo que ya pasó la frontera de privacidad (referencias seudónimas, rutas plantilladas, muestras redactadas); archivos `0600`; escritura atómica (temporal + `rename`, `fsync`); líneas corruptas se omiten y se cuentan; un lote rechazado para siempre por el SaaS (`4xx` distinto de autenticación) se descarta, y un fallo de credenciales **conserva** la cola. Solo se guarda en spool lo reintentable: un `400` no se acumula. Métricas: `events_spooled_total`, `events_replayed_total`, `spool_lost_total{reason=full|expired|corrupt|too_big|rejected}`, `spool_batches`, `spool_bytes`. Invariante: `observado = rechazado + (enviado − reenviado) + fallido + descartado + en_spool + en_buffer`. **El spool no está cifrado**: protege el volumen (cifrado de disco, montaje restringido). Verificado en un proceso real en Linux (`scripts/agent_smoke.py`): caída del SaaS → spool `0600/0700` → apagado → reinicio → reenvío → disco vacío.
+
 ## Intake (lo que recibe de sondas/gateways)
 
 | Variable | Por defecto | Descripción |
@@ -112,7 +125,7 @@ JSON por `stderr` (`log/slog`). Campo `stream`: `ops` (ciclo de vida, reintentos
 
 ## Límites conocidos de la Fase 1
 
-- **Sin spool en disco**: los eventos en memoria se pierden si el proceso muere sin apagado ordenado (SIGKILL, OOM). Se decidió no añadir un spool (permisos, cifrado, expiración) hasta que el SaaS de la Fase 2 defina semántica de entrega; el apagado ordenado sí es sin pérdida mientras el destino responda dentro del plazo.
+- **Spool opcional y sin cifrar**: sin `AGENT_SPOOL_DIR`, los eventos en memoria se pierden si el proceso muere sin apagado ordenado (SIGKILL, OOM). Con spool también se pierde lo que estaba solo en memoria en ese instante (el spool recibe lo que ya agotó reintentos o lo que queda al apagar, no cada evento al llegar).
 - **Entrega al menos una vez** con idempotencia por `batch_id`/`event_id`; el SaaS (Fase 2) debe deduplicar. El modo `legacy` no deduplica.
 - El endpoint `/v1/events` aún no existe en el backend; el modo `v1` se verifica solo contra servidores de prueba.
 - La redacción es por patrones (ver `internal/redact`): no detecta nombres ni direcciones en texto libre. El control plane vuelve a redactar.

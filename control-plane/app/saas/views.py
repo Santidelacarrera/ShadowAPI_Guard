@@ -5,7 +5,8 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from .. import db
-from . import classify, drift, inventory, models, plans, policies
+from . import analysis, classify, drift, inventory, models, plans, policies
+from ..config import settings
 from .bola import LEVEL_ORDER
 from .store import as_utc, iso, jloads, utcnow
 
@@ -107,6 +108,7 @@ def overview(tenant_id: str, plan: str) -> dict:
                    "passive": sum(1 for a in agents if a.mode == "passive"), "proxy": sum(1 for a in agents if a.mode == "proxy")},
         "usage": {"events": usage, "limit": limit, "utilisation": None if not limit else round(usage / limit, 4)},
         "plan": plan,
+        "analysis": {"mode": settings.analysis_mode, **analysis.backlog(tenant_id)},
     }
 
 

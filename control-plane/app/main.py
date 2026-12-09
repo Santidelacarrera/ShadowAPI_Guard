@@ -16,8 +16,9 @@ from . import db, ingest, logging_conf, metrics, openapi_export, ratelimit, redt
 from .catalog import compute_drift, parse_openapi
 from .clickhouse import ClickHouseError, get_clickhouse
 from .config import settings
+from .saas import analysis as saas_analysis
 from .saas import retention as saas_retention
-from .saas import routes_admin, routes_agent, routes_tenant
+from .saas import routes_admin, routes_agent, routes_sso, routes_tenant
 
 STATIC = pathlib.Path(__file__).parent / "static"
 HTTP_METHODS_UPPER = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"}
@@ -33,9 +34,23 @@ async def _prune_loop() -> None:
         try:
             await asyncio.to_thread(db.prune, settings.retention_days)
             await asyncio.to_thread(saas_retention.prune)
+            await asyncio.to_thread(saas_analysis.sweep)
         except Exception:
             logging.getLogger("prune").exception("prune failed")
         await asyncio.sleep(6 * 3600)
+
+
+async def _analysis_loop() -> None:
+    """Async analysis worker (ANALYSIS_MODE=async): drains the pending queue, idles briefly when it is empty."""
+    log = logging.getLogger("saas.analysis")
+    while True:
+        try:
+            n = await asyncio.to_thread(saas_analysis.run_once)
+        except Exception:
+            log.exception("analysis worker iteration failed")
+            n = 0
+        if not n:
+            await asyncio.sleep(settings.analysis_interval)
 
 
 @asynccontextmanager
@@ -43,15 +58,19 @@ async def lifespan(_: FastAPI):
     logging_conf.setup()
     db.init_db()
     get_clickhouse().init()
-    task = asyncio.create_task(_prune_loop())
+    tasks = [asyncio.create_task(_prune_loop())]
+    if settings.analysis_mode == "async":
+        tasks.append(asyncio.create_task(_analysis_loop()))
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="ShadowAPI Guard Control Plane", lifespan=lifespan)
 auth = [Depends(require_key)]
 
-for _router in (routes_agent.router, routes_admin.router, routes_tenant.router):  # multi-tenant SaaS API (app/saas)
+for _router in (routes_agent.router, routes_admin.router, routes_admin.auth_router, routes_tenant.router,
+                routes_sso.admin_router, routes_sso.auth_router, routes_sso.scim_router):  # multi-tenant SaaS API (app/saas)
     app.include_router(_router)
 
 
@@ -87,7 +106,8 @@ def dashboard() -> HTMLResponse:
 @app.get("/metrics", response_class=PlainTextResponse, dependencies=auth)
 def prometheus() -> str:
     d = compute_drift()["summary"]
-    return metrics.render({"shadowapi_shadow_endpoints": d["shadow"], "shadowapi_unused_endpoints": d["unused"],
+    backlog = saas_analysis.backlog()
+    return metrics.render({"shadowapi_v1_analysis_pending": backlog["pending"], "shadowapi_v1_analysis_lag_seconds": backlog["oldest_lag_seconds"],"shadowapi_shadow_endpoints": d["shadow"], "shadowapi_unused_endpoints": d["unused"],
                            "shadowapi_schema_drift_endpoints": d["schema_drift"],
                            "shadowapi_observed_endpoints": d["observed"]})
 

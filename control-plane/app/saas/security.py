@@ -90,6 +90,14 @@ def _tenant_row(tenant_id: str) -> dict | None:
     return dict(r._mapping) if r else None
 
 
+def _oidc_config(tenant: dict) -> dict | None:
+    import json
+    try:
+        return json.loads(tenant.get("settings") or "{}").get("oidc")
+    except ValueError:
+        return None
+
+
 def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool = False):
     """Dependency factory: authenticate for the tenant in the path and check role and plan."""
 
@@ -101,11 +109,29 @@ def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool
         role, actor = "", ""
         if platform:
             role, actor = "admin", "platform"
+        elif token.startswith("eyJ") and tenant is not None and tenant["status"] == "active":
+            # OpenID Connect ID token from the tenant's identity provider (enterprise plan, configured by an admin)
+            from . import directory, oidc
+            cfg = _oidc_config(tenant)
+            if cfg and plans.has_feature(tenant["plan"], "sso"):
+                ident = oidc.identify(cfg, token)
+                # with SCIM on, the identity must be a provisioned, still-active user: deprovisioning is effective immediately
+                if ident:
+                    ok, uid = directory.admit(tenant, ident["sub"], ident["email"])
+                    eff = directory.effective_role(tenant, uid, ident["role"]) if ok else None
+                    if eff:
+                        role, actor = eff, ident["actor"]
+        elif token.startswith("sas_") and tenant is not None and tenant["status"] == "active" and plans.has_feature(tenant["plan"], "sso"):
+            # session issued after a SAML login (stored server-side so it can be revoked)
+            from . import directory
+            sess = directory.session_for(token, tenant_id)
+            if sess and directory.user_still_active(tenant, sess["user_id"]):
+                role, actor = directory.effective_role(tenant, sess["user_id"], sess["role"]) or "", sess["actor"]
         elif token.startswith("sat_"):
             with db.get_engine().connect() as c:
                 row = c.execute(select(models.api_tokens).where(models.api_tokens.c.token_hash == digest(token))).first()
             # A token only works for its own tenant: a valid token on another tenant's path is a 403, never data.
-            if row and row.revoked_at is None and row.tenant_id == tenant_id:
+            if row and row.revoked_at is None and row.tenant_id == tenant_id and row.role in ROLES:
                 role, actor = row.role, f"token:{row.label or row.token_hash[:8]}"
         if not role or tenant is None:
             # same answer for "no such tenant" and "not your tenant": do not reveal which tenants exist
@@ -121,10 +147,12 @@ def require(min_role: str = "viewer", feature: str | None = None, allow_ci: bool
             raise HTTPException(402, f"feature '{feature}' is not included in the {tenant['plan']} plan")
         return TenantCtx(tenant_id, role, actor, tenant["plan"], platform)
 
+    # declared policy, read by tests/test_saas_authz_matrix.py to check every route against it
+    dep.authz = {"kind": "tenant", "min_role": min_role, "feature": feature, "allow_ci": allow_ci}  # type: ignore[attr-defined]
     return dep
 
 
-def agent_auth(authorization: str = Header(default="")) -> AgentCtx:
+def agent_auth(authorization: str = Header(default="")) -> AgentCtx:  # noqa: D103
     token = _bearer(authorization)
     if not token.startswith("sak_"):
         raise HTTPException(401, "missing agent credential")
@@ -138,3 +166,7 @@ def agent_auth(authorization: str = Header(default="")) -> AgentCtx:
     if tenant.status != "active":
         raise HTTPException(403, "tenant suspended")
     return AgentCtx(row.tenant_id, row.agent_id, tenant.plan, row.key_epoch)
+
+
+platform_admin.authz = {"kind": "platform"}  # type: ignore[attr-defined]
+agent_auth.authz = {"kind": "agent"}  # type: ignore[attr-defined]

@@ -6,3 +6,5 @@ psycopg[binary]>=3.2
 pyyaml>=6.0
 pytest>=8.0
 hypothesis>=6.100
+pyjwt[crypto]>=2.8
+signxml>=5.0

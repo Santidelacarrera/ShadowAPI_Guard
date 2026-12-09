@@ -97,11 +97,15 @@ type Metrics struct {
 	TransportErrors *CounterVec // kind: connect|timeout|status|auth|other
 	SendLatency     *Histogram
 	SecurityEvents  *CounterVec // kind: bola_violation
-	PolicyDecisions *CounterVec // action: allow|monitor|block|rate_limit
+	Spooled         Counter     // events written to the disk spool instead of being dropped
+	Replayed        Counter     // spooled events later acknowledged by the destination (also counted in Sent)
+	SpoolLost       *CounterVec // reason: full|expired|corrupt|too_big|rejected
+	PolicyDecisions *CounterVec // action: allow|monitor|block|rate_limit|mask
 	PolicyRejected  *CounterVec // reason: invalid|scope
 	PolicySync      *CounterVec // result: ok|error
 
 	policyCount func() int
+	spoolStats  func() (int, int64)
 	queueDepth  func() int
 	queueCap    int
 }
@@ -113,6 +117,7 @@ func New() *Metrics {
 		Dropped:         NewCounterVec("reason"),
 		TransportErrors: NewCounterVec("kind"),
 		SecurityEvents:  NewCounterVec("kind"),
+		SpoolLost:       NewCounterVec("reason"),
 		PolicyDecisions: NewCounterVec("action"),
 		PolicyRejected:  NewCounterVec("reason"),
 		PolicySync:      NewCounterVec("result"),
@@ -122,6 +127,9 @@ func New() *Metrics {
 
 // BindPolicies lets the exporter report how many policies are live.
 func (m *Metrics) BindPolicies(count func() int) { m.policyCount = count }
+
+// BindSpool lets the exporter report the spool size.
+func (m *Metrics) BindSpool(stats func() (int, int64)) { m.spoolStats = stats }
 
 // BindQueue lets the exporter report the live buffer depth.
 func (m *Metrics) BindQueue(depth func() int, capacity int) {
@@ -162,6 +170,9 @@ func (m *Metrics) WriteTo(w io.Writer) (int64, error) {
 	counter("shadowapi_agent_batches_sent_total", "Batches acknowledged by the destination.", m.BatchesSent.Value())
 	vec("shadowapi_agent_transport_errors_total", "Delivery attempts that failed, by kind.", m.TransportErrors)
 	vec("shadowapi_agent_security_events_total", "Local security detections, by kind.", m.SecurityEvents)
+	counter("shadowapi_agent_events_spooled_total", "Events written to the disk spool.", m.Spooled.Value())
+	counter("shadowapi_agent_events_replayed_total", "Spooled events later delivered.", m.Replayed.Value())
+	vec("shadowapi_agent_spool_lost_total", "Spooled events lost, by reason.", m.SpoolLost)
 	vec("shadowapi_agent_policy_decisions_total", "Answers given by /decide, by action.", m.PolicyDecisions)
 	vec("shadowapi_agent_policy_rejected_total", "Policies or envelopes refused, by reason.", m.PolicyRejected)
 	vec("shadowapi_agent_policy_sync_total", "Policy synchronisation attempts, by result.", m.PolicySync)
@@ -181,6 +192,11 @@ func (m *Metrics) WriteTo(w io.Writer) (int64, error) {
 	if m.queueDepth != nil {
 		gauge("shadowapi_agent_buffer_events", "Events currently buffered.", float64(m.queueDepth()))
 		gauge("shadowapi_agent_buffer_capacity_events", "Buffer capacity.", float64(m.queueCap))
+	}
+	if m.spoolStats != nil {
+		files, bytes := m.spoolStats()
+		gauge("shadowapi_agent_spool_batches", "Batches waiting in the spool.", float64(files))
+		gauge("shadowapi_agent_spool_bytes", "Bytes used by the spool.", float64(bytes))
 	}
 	if m.policyCount != nil {
 		gauge("shadowapi_agent_policies_active", "Verified, unexpired policies held by the agent.", float64(m.policyCount()))

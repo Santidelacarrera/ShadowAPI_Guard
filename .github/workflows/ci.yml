@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-go@v5
         with: {go-version: "1.24"}
       - run: cd detector && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+      - name: "Go fuzzing (short, 10 s per target; seeds also run as ordinary tests above)"
+        run: |
+          cd detector
+          for t in redact:FuzzText redact:FuzzBody normalize:FuzzNormalize enforce:FuzzMaskJSON contract:FuzzEventValidate spool:FuzzReadCorruptFiles policy:FuzzApplyEnvelope; do
+            go test -run '^$' -fuzz "^${t#*:}\$" -fuzztime 10s "./internal/${t%%:*}"
+          done
       - run: cargo test --workspace
       - name: Multi-tenant SaaS, whole system (real Go agent + control plane, no Docker)
         run: python scripts/saas_demo.py --check
@@ -82,3 +88,15 @@ jobs:
       - run: cd deploy && docker compose --profile e2e run --rm e2e
       - if: failure()
         run: cd deploy && docker compose logs --tail=100
+  multi-replica:
+    # 3 control-plane replicas + PostgreSQL + nginx; checks exact consistency under concurrency (reduced size for CI).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install httpx
+      - run: docker compose -f deploy/loadtest/docker-compose.yml up -d --build --wait || (docker compose -f deploy/loadtest/docker-compose.yml logs --tail=80; exit 1)
+      - run: sleep 10 && python scripts/load_multi.py --batches=120 --per=100 --workers=16
+      - if: failure()
+        run: docker compose -f deploy/loadtest/docker-compose.yml logs --tail=120

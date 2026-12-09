@@ -1,0 +1,36 @@
+# Multi-replica load rig: PostgreSQL + 3 control-plane replicas (async analysis, every replica runs a worker) behind nginx.
+# Dev secrets only. Usage: see scripts/load_multi.py
+x-cp: &cp
+  build: ../../control-plane
+  environment:
+    API_KEY: load-platform-key
+    DATABASE_URL: postgresql+psycopg://postgres:loadtest@postgres:5432/shadowapi
+    CLICKHOUSE_URL: http://clickhouse:8123
+    CLICKHOUSE_PASSWORD: loadtest
+    SAAS_SECRET_KEY: load-test-secret-key-0123456789abcdef0123
+    ANALYSIS_MODE: async
+    ANALYSIS_INTERVAL_SECONDS: "0.2"
+    V1_AGENT_RATE_LIMIT: "0"
+    RETENTION_DAYS: "0"
+  depends_on:
+    postgres: {condition: service_healthy}
+    clickhouse: {condition: service_healthy}
+
+services:
+  postgres:
+    image: postgres:16
+    environment: {POSTGRES_PASSWORD: loadtest, POSTGRES_DB: shadowapi}
+    command: ["postgres", "-c", "max_connections=200"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres -d shadowapi"], interval: 3s, retries: 20}
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment: {CLICKHOUSE_USER: default, CLICKHOUSE_PASSWORD: loadtest}
+    healthcheck: {test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"], interval: 3s, retries: 20}
+  cp1: *cp
+  cp2: *cp
+  cp3: *cp
+  lb:
+    image: nginx:1.27-alpine
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["127.0.0.1:18080:80"]
+    depends_on: [cp1, cp2, cp3]

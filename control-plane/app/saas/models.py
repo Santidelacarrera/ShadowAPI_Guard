@@ -259,3 +259,81 @@ hourly = Table(
     Column("events", BigInteger, nullable=False),
     Column("errors", BigInteger, nullable=False),        # responses with status >= 400
 )
+
+pending = Table(
+    "saas_pending", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("tenant_id", String(64), nullable=False),
+    Column("event_id", String(36), nullable=False),
+    Column("batch_id", String(36), nullable=False, server_default=""),   # derivation keeps the original batch granularity
+    Column("obs", Text, nullable=False),                  # already server-redacted; deleted once processed
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("created_at", TS, nullable=False),
+    Index("ix_saas_pending_tenant", "tenant_id", "id"),
+)
+
+# ---- directory (SCIM) and SAML session state ---------------------------------------------------------------------------
+
+sso_users = Table(
+    "saas_sso_users", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("user_id", String(36), primary_key=True),
+    Column("user_name", String(256), nullable=False),            # lower-cased login (normally the e-mail)
+    Column("external_id", String(256), nullable=True),           # the IdP's own identifier (SCIM externalId)
+    Column("subject", String(256), nullable=True),               # OIDC `sub` / SAML NameID, bound at first login
+    Column("display_name", String(256), nullable=False, server_default=""),
+    Column("active", Boolean, nullable=False, server_default="1"),
+    Column("created_at", TS, nullable=False),
+    Column("updated_at", TS, nullable=False),
+    Column("last_login", TS, nullable=True),
+    Index("ux_saas_sso_users_name", "tenant_id", "user_name", unique=True),
+    Index("ix_saas_sso_users_ext", "tenant_id", "external_id"),
+)
+
+sso_sessions = Table(
+    "saas_sso_sessions", metadata,
+    Column("token_hash", String(64), primary_key=True),
+    Column("tenant_id", String(64), nullable=False, index=True),
+    Column("user_id", String(36), nullable=True),
+    Column("role", String(16), nullable=False),
+    Column("actor", String(160), nullable=False),
+    Column("subject", String(256), nullable=True),               # SAML NameID, so a LogoutRequest can find the sessions to end
+    Column("created_at", TS, nullable=False),
+    Column("expires_at", TS, nullable=False),
+    Column("revoked_at", TS, nullable=True),
+)
+
+saml_requests = Table(
+    "saas_saml_requests", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("request_id", String(64), primary_key=True),
+    Column("created_at", TS, nullable=False),
+    Column("expires_at", TS, nullable=False),
+)
+
+saml_assertions = Table(
+    "saas_saml_assertions", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("assertion_id", String(128), primary_key=True),
+    Column("expires_at", TS, nullable=False),
+)
+
+sso_groups = Table(
+    "saas_sso_groups", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("group_id", String(36), primary_key=True),
+    Column("display_name", String(256), nullable=False),
+    Column("external_id", String(256), nullable=True),
+    Column("created_at", TS, nullable=False),
+    Column("updated_at", TS, nullable=False),
+    Index("ux_saas_sso_groups_name", "tenant_id", "display_name", unique=True),
+)
+
+sso_group_members = Table(
+    "saas_sso_group_members", metadata,
+    Column("tenant_id", String(64), primary_key=True),
+    Column("group_id", String(36), primary_key=True),
+    Column("user_id", String(36), primary_key=True),
+    Index("ix_saas_sso_group_members_user", "tenant_id", "user_id"),
+)
+

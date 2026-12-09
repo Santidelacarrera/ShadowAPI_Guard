@@ -21,6 +21,7 @@ import (
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/pipeline"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/policy"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/server"
+	"github.com/santidelacarrera/shadowapi_guard/detector/internal/spool"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/telemetry"
 	"github.com/santidelacarrera/shadowapi_guard/detector/internal/transport"
 )
@@ -86,11 +87,19 @@ func run() int {
 	} else {
 		sink = &transport.LegacySink{HTTP: client, BaseURL: cfg.Transport.URL, UserAgent: ua, Credential: cfg.Transport.Credential.Value}
 	}
+	var sp *spool.Spool
+	if cfg.Spool.Dir != "" {
+		if sp, err = spool.Open(cfg.Spool.Dir, cfg.Spool.MaxBytes, cfg.Spool.MaxAge, nil); err != nil {
+			log.Error("spool setup failed", "stream", "ops", "error", err.Error())
+			return 2
+		}
+		log.Info("disk spool enabled", "stream", "ops", "max_mb", cfg.Spool.MaxBytes>>20, "max_age", cfg.Spool.MaxAge.String())
+	}
 	pipe, err := pipeline.New(pipeline.Options{
 		QueueSize: cfg.Pipeline.QueueSize, Workers: cfg.Pipeline.Workers, BatchMaxEvents: cfg.Pipeline.BatchMaxEvents,
 		BatchMaxBytes: cfg.Pipeline.BatchMaxBytes, FlushInterval: cfg.Pipeline.FlushInterval,
 		MaxAttempts: cfg.Transport.MaxAttempts, BackoffBase: cfg.Transport.BackoffBase, BackoffMax: cfg.Transport.BackoffMax,
-		Sink: sink, Metrics: metrics, Log: log,
+		Sink: sink, Metrics: metrics, Log: log, Spool: sp, ReplayInterval: cfg.Spool.ReplayInterval,
 	})
 	if err != nil {
 		log.Error("pipeline setup failed", "stream", "ops", "error", err.Error())

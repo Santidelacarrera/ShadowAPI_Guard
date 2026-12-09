@@ -20,13 +20,14 @@ patterns are therefore approximated by breadth (distinct objects) and by denial 
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.engine import Connection
 
 from . import models
 from .inventory import Obs
-from .store import as_utc, jloads, upsert_replace
+from .store import PAIR_CHUNK, as_utc, jloads, upsert_replace
 
 WINDOW = timedelta(minutes=10)
 ENUM_MIN = 10            # distinct objects in the window
@@ -58,6 +59,46 @@ class _Group:
     ok_access: int = 0
     conflicts: int = 0
     events: int = 0
+
+
+def _window_values(wins: dict[tuple[str, str], datetime]):
+    """A derived table (principal, route, ws) to join against: every candidate keeps its OWN window. UNION ALL of literal rows,
+    because `VALUES ... AS t(col, ...)` is not portable to SQLite."""
+    from sqlalchemy import DateTime, String, literal, select as sel, union_all
+    rows = [sel(literal(p, String).label("principal"), literal(r, String).label("route"), literal(ws, DateTime(timezone=True)).label("ws"))
+            for (p, r), ws in wins.items()]
+    return union_all(*rows).subquery("cand")
+
+
+def _distinct_objects(conn: Connection, tenant_id: str, wins: dict[tuple[str, str], datetime]) -> dict[tuple[str, str], int]:
+    """Distinct objects each (principal, route) touched since its own window start."""
+    from sqlalchemy import and_
+    out: dict[tuple[str, str], int] = {}
+    po, items = models.principal_objects, list(wins.items())
+    for i in range(0, len(items), PAIR_CHUNK):
+        v = _window_values(dict(items[i:i + PAIR_CHUNK]))
+        q = select(po.c.principal_ref, po.c.route, func.count().label("n")).select_from(
+            po.join(v, and_(po.c.principal_ref == v.c.principal, po.c.route == v.c.route, po.c.last_seen >= v.c.ws))
+        ).where(po.c.tenant_id == tenant_id).group_by(po.c.principal_ref, po.c.route)
+        for r in conn.execute(q):
+            out[(r.principal_ref, r.route)] = r.n
+    return out
+
+
+def _attempts_and_denials(conn: Connection, tenant_id: str, wins: dict[tuple[str, str], datetime]) -> dict[tuple[str, str], tuple[int, int]]:
+    """(attempts, denied) of each (principal, route) since its own window start, from the stored events."""
+    from sqlalchemy import and_, case
+    out: dict[tuple[str, str], tuple[int, int]] = {}
+    ev, items = models.events, list(wins.items())
+    for i in range(0, len(items), PAIR_CHUNK):
+        v = _window_values(dict(items[i:i + PAIR_CHUNK]))
+        q = select(ev.c.principal_ref, ev.c.route, func.count().label("n"),
+                   func.sum(case((ev.c.status.in_((401, 403, 404)), 1), else_=0)).label("d")).select_from(
+            ev.join(v, and_(ev.c.principal_ref == v.c.principal, ev.c.route == v.c.route, ev.c.observed_at >= v.c.ws))
+        ).where(ev.c.tenant_id == tenant_id).group_by(ev.c.principal_ref, ev.c.route)
+        for r in conn.execute(q):
+            out[(r.principal_ref, r.route)] = (int(r.n), int(r.d or 0))
+    return out
 
 
 def _shared_route(conn: Connection, tenant_id: str, route: str) -> bool:
@@ -105,11 +146,14 @@ def analyse(conn: Connection, tenant_id: str, obs: list[Obs], ignore: set[str]) 
     # ---- ownership conflicts: look at who else used these objects *before* this batch ---------------------------------
     conflicts: dict[tuple[str, str], int] = {}
     if access:
-        routes = {r for _, r, _ in access}
-        refs = {x for _, _, x in access}
+        # exact (route, object) pairs: `route IN (...) AND object IN (...)` would scan the cross product
+        pairs = sorted({(r, x) for _, r, x in access})
         before: dict[tuple[str, str], dict[str, int]] = {}
-        for r in conn.execute(select(po).where(po.c.tenant_id == tenant_id, po.c.route.in_(routes), po.c.object_ref.in_(refs))):
-            before.setdefault((r.route, r.object_ref), {})[r.principal_ref] = r.ok_hits
+        existing: dict[tuple[str, str, str], Any] = {}
+        for i in range(0, len(pairs), PAIR_CHUNK):
+            for r in conn.execute(select(po).where(po.c.tenant_id == tenant_id, tuple_(po.c.route, po.c.object_ref).in_(pairs[i:i + PAIR_CHUNK]))):
+                before.setdefault((r.route, r.object_ref), {})[r.principal_ref] = r.ok_hits
+                existing[(r.principal_ref, r.route, r.object_ref)] = r
         for (principal, route, ref), a in access.items():
             if a["ok"] == 0:
                 continue
@@ -121,8 +165,6 @@ def analyse(conn: Connection, tenant_id: str, obs: list[Obs], ignore: set[str]) 
                     conflicts[(principal, route)] = conflicts.get((principal, route), 0) + 1
         # ---- persist the graph ------------------------------------------------------------------------------------------
         keys = list(access)
-        existing = {(r.principal_ref, r.route, r.object_ref): r for r in conn.execute(
-            select(po).where(po.c.tenant_id == tenant_id, po.c.route.in_(routes), po.c.object_ref.in_(refs)))}
         rows = []
         for (principal, route, ref) in keys:
             a, old = access[(principal, route, ref)], existing.get((principal, route, ref))
@@ -142,18 +184,22 @@ def analyse(conn: Connection, tenant_id: str, obs: list[Obs], ignore: set[str]) 
     if not live:
         return changed
     min_ws = min(as_utc(g.last) for g in live if g.last is not None) - WINDOW
-    principals = {g.principal for g in live}
-    routes_in = {g.route for g in live}
-    objs_upper: dict[tuple[str, str], int] = {
-        (r.principal_ref, r.route): r.n for r in conn.execute(
-            select(po.c.principal_ref, po.c.route, func.count().label("n")).where(
-                po.c.tenant_id == tenant_id, po.c.principal_ref.in_(principals), po.c.route.in_(routes_in), po.c.last_seen >= min_ws)
-            .group_by(po.c.principal_ref, po.c.route))}
-    denied_upper: dict[tuple[str, str], int] = {
-        (r.principal_ref, r.route): r.n for r in conn.execute(
-            select(ev.c.principal_ref, ev.c.route, func.count().label("n")).where(
-                ev.c.tenant_id == tenant_id, ev.c.principal_ref.in_(principals), ev.c.route.in_(routes_in),
-                ev.c.observed_at >= min_ws, ev.c.status.in_((401, 403, 404))).group_by(ev.c.principal_ref, ev.c.route))}
+    group_pairs = sorted({(g.principal, g.route) for g in live})
+    objs_upper: dict[tuple[str, str], int] = {}
+    denied_upper: dict[tuple[str, str], int] = {}
+    for i in range(0, len(group_pairs), PAIR_CHUNK):
+        chunk = group_pairs[i:i + PAIR_CHUNK]
+        for r in conn.execute(select(po.c.principal_ref, po.c.route, func.count().label("n")).where(
+                po.c.tenant_id == tenant_id, tuple_(po.c.principal_ref, po.c.route).in_(chunk), po.c.last_seen >= min_ws)
+                .group_by(po.c.principal_ref, po.c.route)):
+            objs_upper[(r.principal_ref, r.route)] = r.n
+        for r in conn.execute(select(ev.c.principal_ref, ev.c.route, func.count().label("n")).where(
+                ev.c.tenant_id == tenant_id, tuple_(ev.c.principal_ref, ev.c.route).in_(chunk), ev.c.observed_at >= min_ws,
+                ev.c.status.in_((401, 403, 404))).group_by(ev.c.principal_ref, ev.c.route)):
+            denied_upper[(r.principal_ref, r.route)] = r.n
+    # Which groups can possibly score? Decided up front so the exact re-checks run as TWO batched queries instead of two per
+    # candidate (profiled on PostgreSQL: the per-candidate round trips were ~45 % of the analysis time).
+    candidates: dict[tuple[str, str], tuple[bool, bool]] = {}
     for (principal, route), g in groups.items():
         g.conflicts = conflicts.get((principal, route), 0)
         if g.last is None:
@@ -161,14 +207,22 @@ def analyse(conn: Connection, tenant_id: str, obs: list[Obs], ignore: set[str]) 
         key = (principal, route)
         could_enumerate = objs_upper.get(key, 0) >= ENUM_MIN
         could_probe = denied_upper.get(key, 0) >= 3 and principal != UNATTRIBUTED
-        if not (g.rule_violations or g.conflicts or could_enumerate or could_probe):
+        if g.rule_violations or g.conflicts or could_enumerate or could_probe:
+            candidates[key] = (could_enumerate, could_probe)
+    window_start: dict[tuple[str, str], datetime] = {}
+    for ck in candidates:
+        last = groups[ck].last
+        if last is not None:
+            window_start[ck] = as_utc(last) - WINDOW
+    distinct_by = _distinct_objects(conn, tenant_id, {k: window_start[k] for k, (e, _) in candidates.items() if e})
+    attempts_by = _attempts_and_denials(conn, tenant_id, {k: window_start[k] for k, (_, pr) in candidates.items() if pr})
+    for (principal, route), g in groups.items():
+        key = (principal, route)
+        if key not in candidates:
             continue
-        ws = as_utc(g.last) - WINDOW
-        distinct = conn.execute(select(func.count()).where(po.c.tenant_id == tenant_id, po.c.principal_ref == principal,
-                                                           po.c.route == route, po.c.last_seen >= ws)).scalar_one() if could_enumerate else 0
-        statuses = [r.status for r in conn.execute(select(ev.c.status).where(
-            ev.c.tenant_id == tenant_id, ev.c.principal_ref == principal, ev.c.route == route, ev.c.observed_at >= ws))]             if could_probe else []
-        attempts, denied = len(statuses), sum(1 for s in statuses if _denied(s))
+        could_enumerate, could_probe = candidates[key]
+        distinct = distinct_by.get(key, 0) if could_enumerate else 0
+        attempts, denied = attempts_by.get(key, (0, 0)) if could_probe else (0, 0)
         signals: dict[str, object] = {}
         score = 0
         if g.rule_violations:

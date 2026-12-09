@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 from .. import db, metrics
 from ..config import settings
 from ..pii import redact_body
-from . import bola, classify, drift, inventory, models, notifier, plans
+from . import analysis, models, notifier, plans
 from .contract_v1 import BatchEnvelope, Event
 from .inventory import Obs
 from .security import AgentCtx
@@ -88,7 +88,6 @@ def process(agent: AgentCtx, env: BatchEnvelope, tenant: dict, agent_version: st
         raise IngestError(413, "too_many_events", f"at most {settings.v1_max_events} events per batch")
     tid = agent.tenant_id
     cfg = tenant_settings(tenant)
-    ignore = set(cfg["bola_ignore_principals"])
     retention = cfg["event_retention_days"] or settings.event_retention_days
     now = utcnow()
     valid: list[tuple[int, Event]] = []
@@ -120,6 +119,7 @@ def process(agent: AgentCtx, env: BatchEnvelope, tenant: dict, agent_version: st
     changed_incidents: list[dict] = []
     new_findings: list[dict] = []
     accepted_new = 0
+    queued = False
     with db.get_engine().begin() as c:
         if c.execute(select(models.batches.c.batch_id).where(models.batches.c.tenant_id == tid,
                                                               models.batches.c.batch_id == env.batch_id)).first():
@@ -149,12 +149,11 @@ def process(agent: AgentCtx, env: BatchEnvelope, tenant: dict, agent_version: st
                 rq = redact_body(ev.request.body_sample)[0] if ev.request.body_sample else None
                 rp = redact_body(ev.response.body_sample)[0] if ev.response and ev.response.body_sample else None
                 obs.append(_obs(ev, rq, rp))
-            inventory.update(c, tid, obs)
-            changed = inventory.update_schemas(c, tid, obs)
-            classify.update(c, tid, changed)
-            changed_incidents = bola.analyse(c, tid, obs, ignore)
-            touched = {(o.method, o.route) for o in obs}
-            new_findings = drift.evaluate(c, tid, touched=touched)
+            if settings.analysis_mode == "async":
+                analysis.enqueue(c, tid, env.batch_id, obs)      # the worker derives inventory/graph/drift; ingestion stays fast and durable
+                queued = True
+            else:
+                changed_incidents, new_findings = analysis.derive(c, tid, tenant, obs)
             hours: dict = {}
             for o in obs:
                 h = o.observed_at.replace(minute=0, second=0, microsecond=0)
@@ -179,7 +178,8 @@ def process(agent: AgentCtx, env: BatchEnvelope, tenant: dict, agent_version: st
     metrics.inc("shadowapi_v1_events_rejected_total", len(rejected))
     _notify(tenant, changed_incidents, new_findings)
     return {"batch_id": env.batch_id, "duplicate": False, "accepted": len(valid), "newly_stored": accepted_new,
-            "rejected": rejected[:50], "rejected_count": len(rejected), "server_time": now.isoformat()}
+            "rejected": rejected[:50], "rejected_count": len(rejected), "analysis": "queued" if queued else "done",
+            "server_time": now.isoformat()}
 
 
 def _notify(tenant: dict, incidents: list[dict], findings: list[dict]) -> None:
