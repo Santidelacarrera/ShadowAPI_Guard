@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Path matching indexes templates by segment count and first segment: the rules phase is 13× faster on a 2,000-operation spec with a 400,000-request capture (15.2 s to 1.2 s), with identical findings.
 - Every GitHub Action in the workflows is pinned to a full commit SHA, and the Docker base image to a digest; checkouts no longer persist credentials where not needed.
 
 ## [0.1.0] - 2026-12-09
